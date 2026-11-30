@@ -31,6 +31,8 @@ function em_EmployeeRenderList() {
     $allTagNames = stg_get_alltagnames();
     $messages = new UbillingMessageHelper();
     $todayBirthdays = em_EmployeeGetTodayBirthdays($allEmployee);
+    $totalCounter=0;
+    $activeCounter=0;
 
     if (!empty($allEmployee)) {
         $cells = wf_TableCell(__('ID'));
@@ -46,6 +48,10 @@ function em_EmployeeRenderList() {
         $rows = wf_TableRow($cells, 'row1');
 
         foreach ($allEmployee as $io => $eachemployee) {
+            $totalCounter++;
+            if ($eachemployee['active']) {
+                $activeCounter++;
+            }
             $cakeTag = '';
             if (isset($todayBirthdays[$eachemployee['id']])) {
                 $age = $todayBirthdays[$eachemployee['id']]['age'];
@@ -81,6 +87,7 @@ function em_EmployeeRenderList() {
         }
         //existing employee list
         $result = wf_TableBody($rows, '100%', '0', 'sortable');
+        $result.=wf_tag('b').__('Total').' / '.__('Active').': '.wf_tag('b',true).$totalCounter.'/'.$activeCounter;
     } else {
         $result .= $messages->getStyledMessage(__('Nothing to show'), 'warning');
     }
@@ -152,7 +159,7 @@ function em_EmployeeSave($editemployee) {
  * 
  * @param array $allEmployeeData
  *
- * @return void
+ * @return array
  */
 function em_EmployeeGetTodayBirthdays($allEmployeeData = array()) {
     $result = array();
