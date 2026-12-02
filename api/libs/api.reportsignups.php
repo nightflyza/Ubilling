@@ -123,15 +123,17 @@ class ReportSignups {
     const ROUTE_DELETERECORD = 'deleterecord';
     const PROUTE_YEAR = 'yearsel';
     const CACHE_TIMEOUT = 86400;
+    const CACHE_KEY_CITIES = 'SIGREP_CITYUSERS';
+    const CACHE_TIMEOUT_CITIES = 3600;
 
     public function __construct() {
         $this->loadConfig();
         $this->initDb();
+        $this->initCache();
         $this->initAllUserData();
         $this->loadTariffsData();
         $this->loadCitiesData();
         $this->initMessages();
-        $this->initCache();
         $this->setYear();
     }
 
@@ -214,7 +216,13 @@ class ReportSignups {
     protected function loadCitiesData() {
         $this->userCities = array();
         if ($this->cityRenderEnabled) {
-            $this->userCities = zb_AddressGetCityUsers();
+            $cachedData = $this->cache->get(self::CACHE_KEY_CITIES, self::CACHE_TIMEOUT_CITIES);
+            if (!empty($cachedData)) {
+                $this->userCities = $cachedData;
+            } else {
+                $this->userCities = zb_AddressGetCityUsers();
+                $this->cache->set(self::CACHE_KEY_CITIES, $this->userCities, self::CACHE_TIMEOUT_CITIES);
+            }
         }
     }
 
