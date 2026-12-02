@@ -337,7 +337,7 @@ if (cfr('TASKMAN')) {
                     //existing task?
                     if (!empty($taskData)) {
                         $taskState = $taskData['status'];
-                        $taskStates = new TaskStates();
+                        $taskStates = new TaskStates(true, ubRouting::get('edittask', 'int'));
                         show_window(__('Task state'), $taskStates->renderStatePanel(ubRouting::get('edittask'), $taskState));
                         if (ubRouting::checkGet('changestate', 'edittask')) {
                             $newStateSetResult = $taskStates->setTaskState(ubRouting::get('edittask'), ubRouting::get('changestate'));

@@ -196,12 +196,18 @@ class PhotoStorage {
 
     /**
      * Loads images list from database into private prop
+     *
+     * @param bool $currentItemOnly if true - load only current scope+item rows
      * 
      * @return void
      */
-    protected function loadAllImages() {
+    protected function loadAllImages($currentItemOnly = false) {
         if ((!empty($this->scope)) and (!empty($this->itemId))) {
-            $query = "SELECT * from `photostorage` ORDER by `id` ASC;";
+            if ($currentItemOnly and ($this->itemId != 'nope')) {
+                $query = "SELECT * from `photostorage` WHERE `scope`='" . $this->scope . "' AND `item`='" . $this->itemId . "' ORDER by `id` ASC;";
+            } else {
+                $query = "SELECT * from `photostorage` ORDER by `id` ASC;";
+            }
             $all = simple_queryall($query);
             $this->imagesLoadedFlag = true;
             if (!empty($all)) {
@@ -589,7 +595,8 @@ class PhotoStorage {
         $galleryFlag = ($this->altCfg['PHOTOSTORAGE_GALLERY']) ? true : false;
 
         if (!$this->imagesLoadedFlag) {
-            $this->loadAllImages();
+            // Single item view (e.g. taskman edittask) - do not pull the whole table
+            $this->loadAllImages(true);
         }
 
         if (!empty($this->allimages)) {

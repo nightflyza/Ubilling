@@ -75,22 +75,45 @@ class TaskStates {
     protected $allStates = array();
 
     /**
+     * Optional task ID filter for single-task state loading
+     *
+     * @var int
+     */
+    protected $filterTaskId = 0;
+
+    /**
      * Creates new task states instance
      * 
-     * @param bool $loadDb Load states from DB
+     * @param bool $loadStatesDb Load states from DB
+     * @param int $taskId Optional task ID - if set, only that task state is loaded
      * 
      * @return void
      */
-    public function __construct($loadStatesDb = true) {
+    public function __construct($loadStatesDb = true, $taskId = 0) {
         $this->setMyLogin();
         $this->loadAlter();
         $this->loadPrincessList();
         $this->setTypes();
         $this->setTypesIcons();
+        $this->setFilterTaskId($taskId);
 
         if ($loadStatesDb) {
             $this->InitDatabase();
             $this->loadAllTasksStates();
+        }
+    }
+
+    /**
+     * Sets optional single-task filter for DB state loading
+     *
+     * @param int $taskId
+     *
+     * @return void
+     */
+    protected function setFilterTaskId($taskId) {
+        $taskId = ubRouting::filters($taskId, 'int');
+        if (!empty($taskId)) {
+            $this->filterTaskId = $taskId;
         }
     }
 
@@ -210,11 +233,15 @@ class TaskStates {
     }
 
     /**
-     * Loads all tasks states from database
+     * Loads tasks states from database.
+     * If filterTaskId is set - only that task state is loaded.
      * 
      * @return void
      */
     protected function loadAllTasksStates() {
+        if (!empty($this->filterTaskId)) {
+            $this->statesDb->where('taskid', '=', $this->filterTaskId);
+        }
         $this->allStates = $this->statesDb->getAll('taskid');
     }
 
