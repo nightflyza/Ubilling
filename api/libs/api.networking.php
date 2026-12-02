@@ -1966,7 +1966,7 @@ function zb_MacParseSource($source, $lines = 200, $customLeaseMark = '') {
 
     $filter = '';
     if (!empty($leasemark)) {
-        $filter .= ' | ' . $grep . ' "' . $leasemark . '" ';
+        $filter .= ' | ' . $grep . ' -F "' . $leasemark . '" ';
     }
 
     $command = $sudo . ' ' . $cat . ' ' . $source . $filter . ' | ' . $tail . ' -n ' . $lines;
