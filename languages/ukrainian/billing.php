@@ -3711,3 +3711,4 @@ $lang['def']['Recovered'] = 'Видужало';
 $lang['def']['Country'] = 'Країна';
 $lang['def']['World'] = 'Світ';
 $lang['def']['For the last day'] = 'За останню добу';
+$lang['def']['Query execution time'] = 'Час виконання запиту';

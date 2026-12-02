@@ -299,6 +299,7 @@ class DevConsole {
             $recCount = 0; //preventing notices on empty queries
             $vdump = ''; //used for storing query executing result
             $query_result = array(); //executed query result shall to be there
+            $queryExecTime = 0; //query execution duration in seconds
 
             //trying to execute received SQL query
             if (!empty($newquery)) {
@@ -306,6 +307,7 @@ class DevConsole {
                 log_register('SQLCONSOLE ' . $stripquery);
                 ob_start();
 
+                $queryStartTime = microtime(true);
                 if (!extension_loaded('mysql')) {
                     mysqli_report(0);
                     $queried = mysqli_query($loginDB, $newquery);
@@ -329,6 +331,7 @@ class DevConsole {
                         }
                     }
 
+                    $queryExecTime = microtime(true) - $queryStartTime;
                     $sqlDebugData = ob_get_contents();
                     ob_end_clean();
                     log_register('SQLCONSOLE QUERYDONE');
@@ -403,10 +406,11 @@ class DevConsole {
                     show_info(__('SQL Query') . ': ' . $newquery);
                 }
 
+                $queryTimeLabel = __('Query execution time') . ': ' . round($queryExecTime, 4) . ' ' . __('sec.');
                 if (empty($query_result)) {
-                    show_warning(__('Query returned empty result'));
+                    show_warning(__('Query returned empty result') . '. ' . $queryTimeLabel);
                 } else {
-                    show_success(__('Returned records count') . ': ' . $recCount);
+                    show_success(__('Returned records count') . ': ' . $recCount . '. ' . $queryTimeLabel);
                 }
             }
 

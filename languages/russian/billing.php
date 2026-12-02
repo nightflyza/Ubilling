@@ -3672,3 +3672,4 @@ $lang['def']['Recovered'] = 'Выздоровело';
 $lang['def']['Country'] = 'Страна';
 $lang['def']['World'] = 'Мир';
 $lang['def']['For the last day'] = 'За последние сутки';
+$lang['def']['Query execution time'] = 'Время выполнения запроса';
