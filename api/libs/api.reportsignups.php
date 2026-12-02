@@ -97,7 +97,7 @@ class ReportSignups {
     protected $userCities = array();
 
     /**
-     * Contains already loaded signups as dateLike=>signupsData
+     * Contains already loaded signups as dateMask=>signupsData
      *
      * @var array
      */
@@ -245,24 +245,51 @@ class ReportSignups {
     }
 
     /**
-     * Returns signups array filtered by date LIKE mask
+     * Returns datetime BETWEEN bounds for year (YYYY), month (YYYY-MM) or day (YYYY-MM-DD) mask
      *
-     * @param string $dateLike
+     * @param string $dateMask
+     *
+     * @return array
+     */
+    protected function getDateRangeBounds($dateMask) {
+        $result = array('from' => '', 'to' => '');
+        $dateMask = trim($dateMask);
+
+        if (preg_match('/^\d{4}$/', $dateMask)) {
+            $result['from'] = $dateMask . '-01-01 00:00:00';
+            $result['to'] = $dateMask . '-12-31 23:59:59';
+        } else {
+            if (preg_match('/^\d{4}-\d{2}$/', $dateMask)) {
+                $result['from'] = $dateMask . '-01 00:00:00';
+                $result['to'] = date('Y-m-t', strtotime($dateMask . '-01')) . ' 23:59:59';
+            } else {
+                $result['from'] = $dateMask . ' 00:00:00';
+                $result['to'] = $dateMask . ' 23:59:59';
+            }
+        }
+        return ($result);
+    }
+
+    /**
+     * Returns signups array filtered by date mask
+     *
+     * @param string $dateMask
      * @param bool $orderDesc
      *
      * @return array
      */
-    protected function getSignups($dateLike, $orderDesc = true) {
+    protected function getSignups($dateMask, $orderDesc = true) {
         $result = array();
-        if (isset($this->signupsLoaded[$dateLike])) {
-            $result = $this->signupsLoaded[$dateLike];
+        if (isset($this->signupsLoaded[$dateMask])) {
+            $result = $this->signupsLoaded[$dateMask];
         } else {
-            $this->signupsDb->where('date', 'LIKE', $dateLike);
+            $bounds = $this->getDateRangeBounds($dateMask);
+            $this->signupsDb->where('date', 'BETWEEN', $bounds['from'] . "' AND '" . $bounds['to']);
             if ($orderDesc) {
                 $this->signupsDb->orderBy('date', 'DESC');
             }
             $result = $this->signupsDb->getAll();
-            $this->signupsLoaded[$dateLike] = $result;
+            $this->signupsLoaded[$dateMask] = $result;
         }
         return ($result);
     }
@@ -281,7 +308,7 @@ class ReportSignups {
             $result[$monthNum] = 0;
         }
 
-        $allYearSignups = $this->getSignups($year . '-%');
+        $allYearSignups = $this->getSignups($year);
         if (!empty($allYearSignups)) {
             foreach ($allYearSignups as $idx => $eachYearSignup) {
                 $statsMonth = date("m", strtotime($eachYearSignup['date']));
@@ -329,7 +356,7 @@ class ReportSignups {
         $deadUserData = array();
         $allUsersData = zb_UserGetAllStargazerDataAssoc();
         if (!empty($year)) {
-            $all = $this->getSignups($year . '-%');
+            $all = $this->getSignups($year);
             if (!empty($all)) {
                 foreach ($all as $io => $eachReg) {
                     if (isset($allUsersData[$eachReg['login']])) {
@@ -412,7 +439,8 @@ class ReportSignups {
      * @return void
      */
     protected function renderToday() {
-        $this->signupsDb->where('date', 'LIKE', curdate() . '%');
+        $bounds = $this->getDateRangeBounds(curdate());
+        $this->signupsDb->where('date', 'BETWEEN', $bounds['from'] . "' AND '" . $bounds['to']);
         $sigcount = $this->signupsDb->getFieldsCount('id');
         show_window('', $this->messages->getStyledMessage(__('Today signups') . ': ' . wf_tag('strong') . $sigcount . wf_tag('strong', true), 'info'));
     }
@@ -570,7 +598,7 @@ class ReportSignups {
         $frozenCount = 0;
         $aliveCount = 0;
 
-        $signups = $this->getSignups($cmonth . '%');
+        $signups = $this->getSignups($cmonth);
 
         $ignoreUsers = array();
         if ($this->cemeteryEnabled) {
@@ -726,7 +754,7 @@ class ReportSignups {
                 $cmonth = ubRouting::get(self::ROUTE_MONTH, 'mres');
             }
 
-            $allsignups = $this->getSignups($cmonth . '%');
+            $allsignups = $this->getSignups($cmonth);
             $chartDataMonth = array();
             $chartDataDay = array();
             $curdate = curdate();
@@ -766,7 +794,7 @@ class ReportSignups {
             } else {
                 $cmonth = ubRouting::get(self::ROUTE_MONTH, 'mres');
             }
-            $allsignups = $this->getSignups($cmonth . '%');
+            $allsignups = $this->getSignups($cmonth);
 
             $tcount = array();
             if (!empty($allsignups)) {
@@ -811,7 +839,7 @@ class ReportSignups {
                 $cmonth = ubRouting::get(self::ROUTE_MONTH, 'mres');
             }
 
-            $allsignups = $this->getSignups($cmonth . '%');
+            $allsignups = $this->getSignups($cmonth);
             $cityCounts = array();
             if (!empty($allsignups)) {
                 foreach ($allsignups as $io => $eachsignup) {
