@@ -1261,7 +1261,7 @@ class SystemHwInfo {
     /**
      * Returns type of the current hardware platform e.g. amd64, arm64, x86_64 etc
      *
-     * @return void
+     * @return string
      */
     public function getMachineArch() {
         return($this->machineArch);

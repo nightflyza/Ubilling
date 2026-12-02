@@ -16,7 +16,7 @@ function zb_CashGetUserBalance($login) {
 /**
  * Checks is input number valid money format or not?
  * 
- * @param $number an string to check
+ * @param float $number an string to check
  * 
  * @return bool 
  */

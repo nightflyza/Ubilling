@@ -129,7 +129,7 @@ function zb_AddressGetBuildAptIds($buildid) {
  * @param string $apt
  * @param string $login
  *
- * @return void/string on error
+ * @return void|string on error
  */
 function web_AddressBuildShowAptsCheck($buildid, $apt = '', $login = '') {
     $result = '';
@@ -372,6 +372,7 @@ function zb_CheckLoginRscriptdCompat($login) {
     $maxRsLen = 31;
     $maxStLen = 42;
     $loginLen = strlen($login);
+    $result = '';
     if (($loginLen >= $maxRsLen)) {
 //rscriptd notice
         if ($loginLen < $maxStLen) {
@@ -385,8 +386,6 @@ function zb_CheckLoginRscriptdCompat($login) {
             $alert .= __('Perhaps you need to shorten the alias, or use a different model for the generation of logins') . '.';
             $result = wf_modalOpened(__('Error'), $alert, '500', '200');
         }
-    } else {
-        $result = '';
     }
     return ($result);
 }
@@ -456,7 +455,7 @@ function web_UserRegFormNetData($newuser_data) {
 
     $addressCheck = web_AddressBuildShowAptsCheck($buildata['id'], $apt);
     if (!empty($addressCheck)) {
-        $form .= wf_modalOpenedAuto(__('Warning'), $addressCheck, '800', '300');
+        $form .= wf_modalOpenedAuto(__('Warning'), $addressCheck);
     }
     $form .= wf_tag('table', false, 'glamour', 'width="100%" border="0"');
     $form .= wf_tag('form', false, '', ' action="" method="POST"');
@@ -754,8 +753,8 @@ function zb_mac_unique($mac) {
 /**
  * Assigns some user tags to the $login from the default tags list
  *
- * @param $login
- * @param $defaultTagsList
+ * @param string $login
+ * @param string $defaultTagsList
  *
  * @return void
  */
