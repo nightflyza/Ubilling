@@ -67,7 +67,14 @@ if (cfr('MAC')) {
             $current_mac = zb_MultinetGetMAC($userIp);
             $useraddress = zb_UserGetFullAddress($login) . ' (' . $login . ')';
             $useSelectorInput = (($simpleSelectorFlag) AND ( !ubRouting::checkGet('oldform'))) ? false : true;
-            $form = web_MacEditForm($useraddress, $useSelectorInput, $current_mac);
+            $leasesSource = $ubillingConfig->getAlterParam('NMLEASES');
+            $leasesLineLimit = ($ubillingConfig->getAlterParam('NMLOOKUP_DEPTH')) ? $ubillingConfig->getAlterParam('NMLOOKUP_DEPTH') : 200;
+            $allUnknownMacs = array();
+            if (!empty($leasesSource)) {
+                $allUnknownMacs = zb_MacParseSource($leasesSource, $leasesLineLimit);
+            }
+
+            $form = web_MacEditForm($useraddress, $useSelectorInput, $current_mac, $allUnknownMacs);
 
             if ($simpleSelectorFlag) {
                 $form .= wf_Link('?module=macedit&username=' . $login, wf_img('skins/done_icon.png') . ' ' . __('Simple MAC selector'), false, 'ubButton');
@@ -76,7 +83,7 @@ if (cfr('MAC')) {
             $form .= wf_delimiter();
 
             if ($newMacReportFlag) {
-                $form .= wf_tag('h2') . __('Unknown MAC address') . wf_tag('h2', true) . zb_NewMacShow();
+                $form .= wf_tag('h2') . __('Unknown MAC address') . wf_tag('h2', true) . zb_NewMacShow($allUnknownMacs);
             }
             $form .= web_UserControls($login);
 

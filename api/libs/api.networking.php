@@ -2004,13 +2004,18 @@ function zb_MacParseSource($source, $lines = 200, $customLeaseMark = '') {
  * 
  * @global object $ubillingConfig
  * 
+ * @param array $availableMacs Optional previously extracted array of available MAC addresses to render
+ * 
  * @return string
  */
-function zb_NewMacShow() {
+function zb_NewMacShow($availableMacs = array()) {
     global $ubillingConfig;
     $result = '';
     $allUsedMacs = zb_getAllUsedMac();
     $allMacs = array();
+    if (!empty($availableMacs)) {
+        $allMacs = $availableMacs;
+    }
     $unknownMacCount = 0;
     $lineLimit = ($ubillingConfig->getAlterParam('NMLOOKUP_DEPTH')) ? $ubillingConfig->getAlterParam('NMLOOKUP_DEPTH') : 200;
     $leases = $ubillingConfig->getAlterParam('NMLEASES');
@@ -2027,7 +2032,7 @@ function zb_NewMacShow() {
     }
 
     //parsing new MAC sources
-    if (!empty($leases)) {
+    if (!empty($leases) and empty($availableMacs)) {
         $allMacs += zb_MacParseSource($leases, $lineLimit);
     }
 

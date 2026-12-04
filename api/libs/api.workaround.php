@@ -300,12 +300,17 @@ function web_EditorStringDataFormContract($fieldnames, $fieldkey, $useraddress, 
  * 
  * @global object $ubillingConfig
  * @param string $name
+ * @param array $availableMacs
+ * 
  * @return string
  */
-function zb_NewMacSelect($name = 'newmac') {
+function zb_NewMacSelect($name = 'newmac', $availableMacs = array()) {
     global $ubillingConfig;
     $allUsedMacs = zb_getAllUsedMac();
     $allMacs = array();
+    if (!empty($availableMacs)) {
+        $allMacs = $availableMacs;
+    }
     $resultArr = array();
     $lineLimit = ($ubillingConfig->getAlterParam('NMLOOKUP_DEPTH')) ? $ubillingConfig->getAlterParam('NMLOOKUP_DEPTH') : 200;
     $leases = $ubillingConfig->getAlterParam('NMLEASES');
@@ -314,7 +319,7 @@ function zb_NewMacSelect($name = 'newmac') {
     $searchableFlag = ($ubillingConfig->getAlterParam('MACSEL_SEARCHBL')) ? true : false;
     $additionalMark = ($ubillingConfig->getAlterParam('NMLEASEMARK_ADDITIONAL')) ? $ubillingConfig->getAlterParam('NMLEASEMARK_ADDITIONAL') : '';
     //parsing new MAC sources
-    if (!empty($leases)) {
+    if (!empty($leases) and empty($availableMacs)) {
         $allMacs += zb_MacParseSource($leases, $lineLimit);
     }
 
@@ -358,10 +363,11 @@ function zb_NewMacSelect($name = 'newmac') {
  * @param string $userAddress
  * @param bool $manualInput
  * @param string $currentMac
+ * @param array $availableMacs
  * 
  * @return string 
  */
-function web_MacEditForm($userAddress = '', $manualInput = false, $currentMac = '') {
+function web_MacEditForm($userAddress = '', $manualInput = false, $currentMac = '', $availableMacs = array()) {
     global $ubillingConfig;
     $altCfg = $ubillingConfig->getAlter();
     $lookuplink = '';
@@ -409,7 +415,7 @@ function web_MacEditForm($userAddress = '', $manualInput = false, $currentMac = 
     if ($manualInput) {
         $macInput = wf_TextInput('newmac', '', $newValue, false, '', 'mac');
     } else {
-        $macInput = zb_NewMacSelect();
+        $macInput = zb_NewMacSelect('newmac', $availableMacs);
     }
 
     $cells = wf_TableCell(__('User'), '', 'row2');
