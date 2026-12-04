@@ -2698,7 +2698,7 @@ function ts_TaskChangeForm($taskid) {
         //modify form handlers
         $modform = '';
         if (cfr('TASKMANTRACK')) {
-            $taskmanTracking = new TaskmanTracking(true);
+            $taskmanTracking = new TaskmanTracking();
             $isTrackedFlag = $taskmanTracking->isTaskTracked($taskid);
             if ($isTrackedFlag) {
                 $modform .= wf_JSAlert($taskmanTracking::URL_UNTRACK_TASK . $taskid, wf_img('skins/untrack_icon.png', __('Stop tracking this task')), $messages->getEditAlert()) . ' ';

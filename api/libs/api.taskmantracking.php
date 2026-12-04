@@ -13,7 +13,7 @@ class TaskmanTracking {
     protected $trackingTasks = array();
 
     /**
-     * Contains all of available taskman tasks as id=>taskdata
+     * Contains taskman tasks required for display as id=>taskdata
      *
      * @var array
      */
@@ -55,6 +55,20 @@ class TaskmanTracking {
     protected $trackDb = '';
 
     /**
+     * Taskman tasks database abstraction layer
+     *
+     * @var object
+     */
+    protected $tasksDb = '';
+
+    /**
+     * Flag: display dictionaries and tracked tasks data already loaded
+     *
+     * @var bool
+     */
+    protected $displayDataLoaded = false;
+
+    /**
      * Some predefined stuff
      */
     const URL_ME = '?module=taskmantrack';
@@ -63,16 +77,11 @@ class TaskmanTracking {
     const URL_TRACK_TASK = '?module=taskmantrack&trackid=';
     const URL_UNTRACK_TASK = '?module=taskmantrack&untrackid=';
 
-    public function __construct($fastLoad = false) {
+    public function __construct() {
         $this->setLogin();
         $this->initMessages();
         $this->initDbs();
         $this->loadTrackedTasks();
-        if (!$fastLoad) {
-            $this->loadAllTasks();
-            $this->loadEmployee();
-            $this->loadJobtypes();
-        }
     }
 
     /**
@@ -100,6 +109,7 @@ class TaskmanTracking {
      */
     protected function initDbs() {
         $this->trackDb = new NyanORM('taskmantrack');
+        $this->tasksDb = new NyanORM('taskman');
     }
 
     /**
@@ -131,12 +141,60 @@ class TaskmanTracking {
     }
 
     /**
-     * Loads all of existing taskman tasks into protected property
+     * Loads only tracked taskman tasks into protected property
      * 
      * @return void
      */
-    protected function loadAllTasks() {
-        $this->allTasks = ts_GetAllTasks();
+    protected function loadTrackedTasksData() {
+        $this->allTasks = array();
+        if (!empty($this->trackingTasks)) {
+            $taskIds = array();
+            foreach ($this->trackingTasks as $taskId => $trackData) {
+                $taskId = ubRouting::filters($taskId, 'int');
+                if ($taskId) {
+                    $taskIds[] = $taskId;
+                }
+            }
+
+            if (!empty($taskIds)) {
+                $this->tasksDb->whereRaw("`id` IN (" . implode(',', $taskIds) . ")");
+                $this->allTasks = $this->tasksDb->getAll('id');
+            }
+        }
+    }
+
+    /**
+     * Loads employee, jobtypes and tracked tasks data once, when needed for render
+     *
+     * @return void
+     */
+    protected function loadDisplayData() {
+        if (!$this->displayDataLoaded) {
+            $this->loadEmployee();
+            $this->loadJobtypes();
+            $this->loadTrackedTasksData();
+            $this->displayDataLoaded = true;
+        }
+    }
+
+    /**
+     * Checks is some taskman task exists by id
+     *
+     * @param int $taskid
+     *
+     * @return bool
+     */
+    protected function isTaskExists($taskid) {
+        $result = false;
+        $taskid = ubRouting::filters($taskid, 'int');
+        if ($taskid) {
+            $this->tasksDb->where('id', '=', $taskid);
+            $tasksCount = $this->tasksDb->getFieldsCount('id');
+            if ($tasksCount > 0) {
+                $result = true;
+            }
+        }
+        return ($result);
     }
 
     /**
@@ -149,7 +207,7 @@ class TaskmanTracking {
     public function setTaskTracked($taskid) {
         $result = true;
         $taskid = ubRouting::filters($taskid, 'int');
-        if (isset($this->allTasks[$taskid])) {
+        if ($this->isTaskExists($taskid)) {
             if (!isset($this->trackingTasks[$taskid])) {
                 $this->trackDb->data('taskid', $taskid);
                 $this->trackDb->data('admin', $this->myLogin);
@@ -198,6 +256,8 @@ class TaskmanTracking {
     public function render() {
         $result = '';
         if (!empty($this->trackingTasks)) {
+            $this->loadDisplayData();
+
             $cells = wf_TableCell(__('ID'));
             $cells .= wf_TableCell(__('Address'));
             $cells .= wf_TableCell(__('Job type'));
