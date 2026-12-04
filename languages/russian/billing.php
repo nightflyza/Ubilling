@@ -3673,3 +3673,4 @@ $lang['def']['Country'] = 'Страна';
 $lang['def']['World'] = 'Мир';
 $lang['def']['For the last day'] = 'За последние сутки';
 $lang['def']['Query execution time'] = 'Время выполнения запроса';
+$lang['def']['Same day'] = 'Того же дня';

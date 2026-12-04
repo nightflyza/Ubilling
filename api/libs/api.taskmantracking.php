@@ -277,6 +277,7 @@ class TaskmanTracking {
                     $taskEndTime = ($taskData['status']) ? strtotime($taskData['enddate']) : time();
                     $timeSpent = $taskEndTime - $taskCreationTime;
                     $rowStyle = ($taskData['status']) ? 'donetask' : 'undone';
+                    $timeSpentLabel=($timeSpent>=0)?zb_formatTimeDays($timeSpent): __('Same day');
 
                     $cells = wf_TableCell($taskid);
                     $cells .= wf_TableCell($taskData['address']);
@@ -286,7 +287,7 @@ class TaskmanTracking {
                     $cells .= wf_TableCell(@$this->allEmployee[$taskData['employeedone']]);
                     $cells .= wf_TableCell($taskData['startdate']);
                     $cells .= wf_TableCell($taskData['enddate']);
-                    $cells .= wf_TableCell(zb_formatTimeDays($timeSpent));
+                    $cells .= wf_TableCell($timeSpentLabel);
                     $actLinks = wf_Link('?module=taskman&edittask=' . $taskid, web_edit_icon()) . ' ';
                     $actLinks .= wf_JSAlert(self::URL_UNTRACK_TASK . $taskid, wf_img('skins/untrack_icon.png', __('Stop tracking this task')), $this->messages->getEditAlert());
                     $cells .= wf_TableCell($actLinks);
