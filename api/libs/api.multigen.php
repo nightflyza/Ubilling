@@ -1044,9 +1044,9 @@ class MultiGen {
         if (!empty($this->acctFieldsAdditional)) {
             $fieldsList .= ', ' . implode(', ', $this->acctFieldsAdditional);
         }
-        if (wf_CheckGet(array('datefrom', 'dateto'))) {
-            $searchDateFrom = mysql_real_escape_string($_GET['datefrom']);
-            $searchDateTo = mysql_real_escape_string($_GET['dateto']);
+        if (ubRouting::checkGet(array('datefrom', 'dateto'))) {
+            $searchDateFrom = ubRouting::get('datefrom','mres');
+            $searchDateTo = ubRouting::get('dateto','mres');
         } else {
             $curTime = time();
             $dayAgo = $curTime - (86400 * $this->days);
@@ -1057,17 +1057,35 @@ class MultiGen {
             $searchDateTo = $dayTomorrow;
         }
 
-        if (wf_CheckGet(array('showunfinished'))) {
+        if (ubRouting::checkGet('showunfinished')) {
             $unfQueryfilter = "AND `acctstoptime` IS NULL ";
         } else {
             $unfQueryfilter = '';
         }
 
-        if (wf_CheckGet(array('lastsessions'))) {
+        //SQL-filter acct sessions by user login
+        $loginWhere = '';
+        if (ubRouting::checkGet('login') and !ubRouting::checkGet('lastsessions')) {
+            $filterLogin = ubRouting::get('login', 'login');
+            $allUserNames = $this->getAllUserNames();
+            if (!empty($allUserNames[$filterLogin])) {
+                $names = array();
+                foreach (array_unique($allUserNames[$filterLogin]) as $eachName) {
+                    if ($eachName !== '') {
+                        $names[] = "'" . ubRouting::filters($eachName,'mres') . "'";
+                    }
+                }
+                if (!empty($names)) {
+                    $loginWhere = " AND `username` IN (" . implode(',', $names) . ")";
+                }
+            }
+        }
+
+        if (ubRouting::checkGet('lastsessions')) {
             $query = "SELECT * FROM `" . self::NAS_ACCT . "` GROUP BY `username` ORDER BY `acctstarttime` DESC;";
         } else {
             $query = "SELECT " . $fieldsList . " FROM `" . self::NAS_ACCT . "` WHERE `acctstarttime` BETWEEN '" . $searchDateFrom . "' AND '" . $searchDateTo . "'"
-                    . " " . $unfQueryfilter . "  ORDER BY `radacctid` DESC ;";
+                    . " " . $unfQueryfilter . $loginWhere . "  ORDER BY `radacctid` DESC ;";
         }
 
         $this->userAcctData = simple_queryall($query);
