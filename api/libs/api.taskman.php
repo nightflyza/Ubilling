@@ -270,7 +270,7 @@ function em_JobTypeSave($editjobId) {
 function em_JobTypeRenderList() {
     $result = '';
     $messages = new UbillingMessageHelper();
-    $allJobTypes = ts_GetAllJobtypesData();
+    $allJobTypes = ts_GetAllJobtypesDataCached();
 
     if (!empty($allJobTypes)) {
         $cells = wf_TableCell(__('ID'));
@@ -461,7 +461,7 @@ function web_showPreviousJobs($username) {
     $alljobs = simple_queryall($query_jobs);
     $allemployee = ts_GetAllEmployee();
     $alljobtypes = ts_GetAllJobtypes();
-    $activeemployee = ts_GetActiveEmployee();
+    $activeemployee = ts_GetActiveEmployeeCached();
 
     $cells = wf_TableCell(__('ID'));
     $cells .= wf_tableCell(__('Date'));
@@ -623,6 +623,24 @@ function ts_GetAllJobtypes() {
 }
 
 /**
+ * Returns array of cached available jobtypes as id=>name
+ * 
+ * @return array
+ */
+function ts_GetAllJobtypesCached() {
+    $cacheTimeout=86400;
+    $cacheKey='JOBTYPES';
+    $cache=new UbillingCache();
+    $result=array();
+    $result=$cache->get($cacheKey,$cacheTimeout);
+    if(empty($result)){
+        $result=ts_GetAllJobtypes();
+        $cache->set($cacheKey,$result,$cacheTimeout);
+    }
+    return ($result);
+}
+
+/**
  * Returns array of available jobtype colors as id=>color
  * 
  * @return array
@@ -636,6 +654,24 @@ function ts_GetAllJobColors() {
             $color = (!empty($each['jobcolor'])) ? $each['jobcolor'] : '';
             $result[$each['id']] = $color;
         }
+    }
+    return ($result);
+}
+
+/**
+ * Returns cached array of available jobtype colors as id=>color
+ * 
+ * @return array
+ */
+function ts_GetAllJobColorsCached() {
+    $cacheTimeout=3600;
+    $cacheKey='JOBTYPES_COLORS';
+    $cache=new UbillingCache();
+    $result=array();
+    $result=$cache->get($cacheKey,$cacheTimeout);
+    if(empty($result)){
+        $result=ts_GetAllJobColors();
+        $cache->set($cacheKey,$result,$cacheTimeout);
     }
     return ($result);
 }
@@ -658,13 +694,32 @@ function ts_GetAllJobtypesData() {
 }
 
 /**
+ * Returns cached array of all jobtypes data as id=>jobtype data
+ * 
+ * @return array
+ */
+function ts_GetAllJobtypesDataCached() {
+    $cacheTimeout=3600;
+    $cacheKey='JOBTYPES_DATA';
+    $cache=new UbillingCache();
+    $result=array();
+
+    $result=$cache->get($cacheKey,$cacheTimeout);
+    if(empty($result)){
+        $result=ts_GetAllJobtypesData();
+        $cache->set($cacheKey,$result,$cacheTimeout);
+    }
+    return ($result);
+}
+
+/**
  * Returns all jobtypes custom stylesheets for jq fullcalendar listing
  * 
  * @return string
  */
 function ts_GetAllJobtypesColorStyles() {
     $customJobColorStyle = '<style>';
-    $alljobcolors = ts_GetAllJobColors();
+    $alljobcolors = ts_GetAllJobColorsCached();
     if (!empty($alljobcolors)) {
         foreach ($alljobcolors as $jcio => $eachjobcolor) {
             if (!empty($eachjobcolor)) {
@@ -708,6 +763,26 @@ function ts_GetActiveEmployee() {
     }
     return ($result);
 }
+
+/**
+ * Returns array of cached active employees as id=>name
+ * 
+ * @return array
+ */
+function ts_GetActiveEmployeeCached() {
+    $cacheTimeout=86400;
+    $cacheKey='EMPLOYEE_ACTIVE';
+    $cache=new UbillingCache();
+    $result=array();
+    $result=$cache->get($cacheKey,$cacheTimeout);
+    if(empty($result)){
+        $result=ts_GetActiveEmployee();
+        $cache->set($cacheKey,$result,$cacheTimeout);
+    }
+
+    return ($result);
+}
+
 
 /**
  * Returns array of active employees as id=>login
@@ -808,7 +883,7 @@ function ts_JGetUndoneTasks() {
         $allUserData = array();
     }
 
-    $alljobdata = ts_getAllJobtypesData();
+    $alljobdata = ts_GetAllJobtypesDataCached();
     $curyear = curyear();
     $curmonth = date("m");
     $appendQuery = '';
@@ -837,7 +912,7 @@ function ts_JGetUndoneTasks() {
     }
     if ($displaytype == 'onlyme') {
         $whoami = whoami();
-        $curempid = ts_GetEmployeeByLogin($whoami);
+        $curempid = ts_GetEmployeeByLoginFast($whoami);
         $appendQuery .= " AND `employee`='" . $curempid . "'";
     } else {
         if (ispos($displaytype, 'displayempid')) {
@@ -1007,7 +1082,7 @@ function ts_JGetDoneTasks() {
     }
     if ($displaytype == 'onlyme') {
         $whoami = whoami();
-        $curempid = ts_GetEmployeeByLogin($whoami);
+        $curempid = ts_GetEmployeeByLoginFast($whoami);
         $appendQuery .= " AND `employee`='" . $curempid . "'";
     } else {
         if (ispos($displaytype, 'displayempid')) {
@@ -1144,7 +1219,7 @@ function ts_JGetAllTasks() {
     }
 
 
-    $alljobdata = ts_GetAllJobtypesData();
+    $alljobdata = ts_GetAllJobtypesDataCached();
 
     $curyear = curyear();
     $curmonth = date("m");
@@ -1173,7 +1248,7 @@ function ts_JGetAllTasks() {
     }
     if ($displaytype == 'onlyme') {
         $whoami = whoami();
-        $curempid = ts_GetEmployeeByLogin($whoami);
+        $curempid = ts_GetEmployeeByLoginFast($whoami);
         $appendQuery .= " AND `employee`='" . $curempid . "'";
     } else {
         if (ispos($displaytype, 'displayempid')) {
@@ -1348,8 +1423,8 @@ function ts_TaskCreateForm() {
     global $ubillingConfig;
     $altercfg = $ubillingConfig->getAlter();
 
-    $alljobtypes = ts_GetAllJobtypes();
-    $allemployee = ts_GetActiveEmployee();
+    $alljobtypes = ts_GetAllJobtypesCached();
+    $allemployee = ts_GetActiveEmployeeCached();
     $preselectedEmployee = $ubillingConfig->getAlterParam('TASKMAN_ANYONE_EMPLOYEEID', '');
     $sup = wf_tag('sup', false) . '*' . wf_tag('sup', true);
 
@@ -1429,7 +1504,7 @@ function ts_TaskCreateFormProfile($address, $mobile, $phone, $login) {
     global $ubillingConfig;
 
     $alljobtypes = ts_GetAllJobtypes();
-    $allemployee = ts_GetActiveEmployee();
+    $allemployee = ts_GetActiveEmployeeCached();
     $preselectedEmployee = $ubillingConfig->getAlterParam('TASKMAN_ANYONE_EMPLOYEEID', '');
 
     if (!empty($alljobtypes) and !empty($allemployee)) {
@@ -1717,7 +1792,7 @@ function ts_TaskCreateFormUnified($address, $mobile, $phone, $login = '', $custo
     global $ubillingConfig;
     $altercfg = $ubillingConfig->getAlter();
     $alljobtypes = ts_GetAllJobtypes();
-    $allemployee = ts_GetActiveEmployee();
+    $allemployee = ts_GetActiveEmployeeCached();
     $preselectedEmployee = $ubillingConfig->getAlterParam('TASKMAN_ANYONE_EMPLOYEEID', '');
 
     if (!empty($alljobtypes) and !empty($allemployee)) {
@@ -1784,7 +1859,7 @@ function ts_TaskCreateFormSigreq($address, $phone) {
     global $ubillingConfig;
     $altercfg = $ubillingConfig->getAlter();
     $alljobtypes = ts_GetAllJobtypes();
-    $allemployee = ts_GetActiveEmployee();
+    $allemployee = ts_GetActiveEmployeeCached();
     $preselectedEmployee = $ubillingConfig->getAlterParam('TASKMAN_ANYONE_EMPLOYEEID', '');
 
     if (!empty($alljobtypes) and !empty($allemployee)) {
@@ -1894,7 +1969,7 @@ function ts_ShowPanel() {
     if (!ubRouting::checkGet('edittask')) {
         //show type selector
         $whoami = whoami();
-        $employeeid = ts_GetEmployeeByLogin($whoami);
+        $employeeid = ts_GetEmployeeByLoginFast($whoami);
         $advFiltersEnabled = $ubillingConfig->getAlterParam('TASKMAN_ADV_FILTERS');
 
         if ($employeeid or $advFiltersEnabled) {
@@ -1908,7 +1983,7 @@ function ts_ShowPanel() {
                     'onlyme' => __('Show only mine tasks')
                 );
                 //some other employee
-                $activeEmployeeTmp = ts_GetActiveEmployee();
+                $activeEmployeeTmp = ts_GetActiveEmployeeCached();
                 if (!empty($activeEmployeeTmp)) {
                     foreach ($activeEmployeeTmp as $actId => $empName) {
                         $displayTypes['displayempid' . $actId] = $empName;
@@ -2127,7 +2202,7 @@ function ts_CreateTask($startdate, $starttime, $address, $login, $phone, $jobtyp
     $smsData = 'NULL';
     //store messages for backround processing via senddog for SMS
     if ($ubillingConfig->getAlterParam('SENDDOG_ENABLED')) {
-        $jobtype = ts_GetAllJobtypes();
+        $jobtype = ts_GetAllJobtypesCached();
         //SMS sending
         if (isset($_POST['newtasksendsms'])) {
             $newSmsText = $address . ' ' . $phone . ' ' . @$jobtype[$jobtypeid] . ' ' . $jobnote . $starttimeRaw;
@@ -2267,8 +2342,8 @@ function ts_TaskModifyForm($taskid) {
     $taskid = vf($taskid, 3);
     $taskdata = ts_GetTaskData($taskid);
     $result = '';
-    $activeemployee = ts_GetActiveEmployee();
-    $alljobtypes = ts_GetAllJobtypes();
+    $activeemployee = ts_GetActiveEmployeeCached();
+    $alljobtypes = ts_GetAllJobtypesCached();
     $sup = wf_tag('sup') . '*' . wf_tag('sup', false);
 
     //construct sms sending inputs
@@ -2362,7 +2437,7 @@ function ts_ModifyTask($taskid, $startdate, $starttime, $address, $login, $phone
     $jobtypeid = vf($jobtypeid, 3);
     $employeeid = vf($employeeid, 3);
     $org_taskdata = ts_GetTaskData($taskid);
-    $jobtype = ts_GetAllJobtypes();
+    $jobtype = ts_GetAllJobtypesCached();
 
     simple_update_field('taskman', 'startdate', $startdate, "WHERE `id`='" . $taskid . "'");
     nr_query("UPDATE `taskman` SET `starttime` = " . $starttime . " WHERE `id`='" . $taskid . "'"); //That shit for preventing quotes. Dont touch this.
@@ -2658,9 +2733,9 @@ function ts_TaskChangeForm($taskid) {
     $taskdata = ts_GetTaskData($taskid);
     $result = '';
     $allemployee = ts_GetAllEmployee();
-    $activeemployee = ts_GetActiveEmployee();
+    $activeemployee = ts_GetActiveEmployeeCached();
     @$employeeLogins = unserialize(ts_GetAllEmployeeLoginsCached());
-    $alljobtypes = ts_GetAllJobtypes();
+    $alljobtypes = ts_GetAllJobtypesCached();
     $messages = new UbillingMessageHelper();
     $smsData = '';
     $branchName = '';
@@ -3208,7 +3283,7 @@ function ts_renderLogsDataAjax($taskid = '') {
 
     if (!empty($result_log)) {
         $allemployee = ts_GetAllEmployee();
-        $alljobtypes = ts_GetAllJobtypes();
+        $alljobtypes = ts_GetAllJobtypesCached();
         $taskStates = new TaskStates(true);
 
         foreach ($result_log as $each) {
@@ -3852,6 +3927,49 @@ function ts_GetEmployeeByLogin($login) {
         $result = false;
     }
     return ($result);
+}
+
+/**
+ * Use cached employees list to get employee by login
+ *
+ * @param string $login
+ * 
+ * @return int|false
+ */
+function ts_GetEmployeeByLoginFast($login) {
+    $result=false;
+    $login=ubRouting::filters($login,'login');
+    $cacheTimeout=86400;
+    $cacheKey='EMPLOYEE_MAP';
+    $cache=new UbillingCache();
+    $cachedData=$cache->get($cacheKey,$cacheTimeout);
+
+    if (empty($cachedData)) {
+        $cachedData=array();
+        $employeeDb=new NyanORM('employee');
+        $employeeDb->selectable('id,admlogin');
+        $allEmployeeMap=$employeeDb->getAll();
+
+        if (!empty($allEmployeeMap)) {
+            foreach ($allEmployeeMap as $io=>$each) {
+                if (!empty($each['admlogin'])) {
+                $cachedData[$each['id']] = $each['admlogin'];
+                }
+            }
+        }
+        $cache->set($cacheKey,$cachedData,$cacheTimeout);
+    }
+
+    if (!empty($cachedData)) {
+        foreach ($cachedData as $eachId => $eachLogin) {
+            if ($eachLogin == $login) {
+                $result=$eachId;
+                break;
+            }
+        }
+    }
+
+    return($result);
 }
 
 /**

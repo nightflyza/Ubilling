@@ -311,7 +311,7 @@ if (cfr('TASKMAN')) {
                     $taskAccess = false;
                     $taskEmployeeId = $taskData['employee'];
                     $myLogin = whoami();
-                    $myEmployeeId = ts_GetEmployeeByLogin($myLogin);
+                    $myEmployeeId = ts_GetEmployeeByLoginFast($myLogin);
                     if (!empty($myEmployeeId)) {
                         if ($taskEmployeeId == $myEmployeeId) {
                             $taskAccess = true;

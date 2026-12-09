@@ -727,7 +727,7 @@ class UserProfile {
     /**
      * returns private useraddress property to external scope
      * 
-     * @return array
+     * @return string
      */
     public function extractUserAddress() {
         return ($this->useraddress);
@@ -736,7 +736,7 @@ class UserProfile {
     /**
      * returns private realname property to external scope
      *
-     * @return array
+     * @return string
      */
     public function extractUserRealName() {
         return ($this->realname);
@@ -745,7 +745,7 @@ class UserProfile {
     /**
      * returns private contract property to external scope
      *
-     * @return array
+     * @return string
      */
     public function extractUserContract() {
         return ($this->contract);
