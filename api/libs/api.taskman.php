@@ -1838,7 +1838,6 @@ function ts_TaskCreateFormSigreq($address, $phone) {
  */
 function ts_ShowPanel() {
     global $ubillingConfig;
-    $altCfg = $ubillingConfig->getAlter();
     $branchCurseFlag = ts_isMeBranchCursed();
 
     $tools = '';
