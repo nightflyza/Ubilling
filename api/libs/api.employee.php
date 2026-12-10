@@ -35,8 +35,7 @@ function em_isBirthYearUnknown($birthdate) {
     $result = false;
     $parsed = em_ParseBirthdate($birthdate);
     if (!empty($parsed)) {
-        // 1488 - current unknown-year marker, 1909 - legacy sentinel
-        if ($parsed['year'] == em_GetBirthdateUnknownYear() or $parsed['year'] == 1909) {
+        if ($parsed['year'] == em_GetBirthdateUnknownYear()) {
             $result = true;
         }
     }
