@@ -132,7 +132,7 @@ if (cfr('TASKMANTIMING')) {
             $json = new wf_JqDtHelper();
             $allTasks = $this->getDoneTasks($dateFrom, $dateTo);
             if (!empty($allTasks)) {
-                $allJobTypes = ts_GetAllJobtypes();
+                $allJobTypes = jt_JobTypeGetAll();
 
                 foreach ($allTasks as $io => $each) {
                     $startTimestamp = strtotime($each['startdate']);

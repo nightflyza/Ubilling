@@ -140,7 +140,7 @@ if (cfr('PAYFIND')) {
     function web_PayFindCashierSelector($selected = '') {
         $alladmins = rcms_scandir(USERS_PATH);
         $adminlist = array();
-        @$employeeLogins = unserialize(ts_GetAllEmployeeLoginsCached());
+        @$employeeLogins = unserialize(em_EmployeeGetAllLoginsCached());
         $result = '';
         if (!empty($alladmins)) {
             foreach ($alladmins as $nu => $login) {

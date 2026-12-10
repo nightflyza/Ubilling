@@ -258,10 +258,10 @@ class AndroidApp {
                     $this->getJobTypes();
                     break;
                 case 'admins':
-                    $this->data = unserialize(ts_GetAllEmployeeLoginsCached());
+                    $this->data = unserialize(em_EmployeeGetAllLoginsCached());
                     break;
                 case 'emploees':
-                    $this->data = ts_GetAllEmployee();
+                    $this->data = em_EmployeeGetAll();
                     break;
                 case 'usersearch':
                     if (cfr('USERSEARCH')) {
@@ -590,7 +590,7 @@ class AndroidApp {
         } elseif (isset($_GET['emploee']) and ! empty($_GET['emploee'])) {
             $SQLwhereArr['emploee'] = "`employee`='" . vf($_GET['emploee'], 3) . "'";
         } else {
-            $SQLwhereArr['emploee'] = "`employee`='" . ts_GetEmployeeByLogin($this->adminLogin) . "'";
+            $SQLwhereArr['emploee'] = "`employee`='" . em_EmployeeGetByLogin($this->adminLogin) . "'";
         }
 
         // Check if need show undone tasks
@@ -666,7 +666,7 @@ class AndroidApp {
      * @return void
      */
     protected function getJobTypes() {
-        $result = ts_GetAllJobtypes();
+        $result = jt_JobTypeGetAll();
         $this->data = $result;
         $this->DebugMessageAdd('Use function', array('function' => 'getJobTypes'));
     }
@@ -716,7 +716,7 @@ class AndroidApp {
      * @return void
      */
     protected function loadAdminsName() {
-        @$employeeLogins = unserialize(ts_GetAllEmployeeLoginsCached());
+        @$employeeLogins = unserialize(em_EmployeeGetAllLoginsCached());
         if (!empty($employeeLogins)) {
             foreach ($employeeLogins as $login => $name) {
                 $this->adminsName[$login] = $name;

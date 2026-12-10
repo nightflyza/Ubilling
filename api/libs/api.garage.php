@@ -302,7 +302,7 @@ class Garage {
      * @return void
      */
     protected function loadEmployee() {
-        $employeeRaw = ts_GetAllEmployeeData();
+        $employeeRaw = em_EmployeeGetAllData();
         if (!empty($employeeRaw)) {
             foreach ($employeeRaw as $employeeId => $employeeData) {
                 $this->allEmployee[$employeeId] = $employeeData['name'];

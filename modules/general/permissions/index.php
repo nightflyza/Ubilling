@@ -62,7 +62,7 @@ if (cfr('PERMISSIONS')) {
      */
     function web_list_admins() {
         $myLogin = whoami();
-        $allEmployeeLogins = ts_GetAllEmployeeLoginsAssocCached();
+        $allEmployeeLogins = em_EmployeeGetAllLoginsAssocCached();
 
         $alladmins = rcms_scandir(USERS_PATH);
         $cells = wf_TableCell(__('Admin'));

@@ -234,7 +234,7 @@ class SendDog {
         $telegram = new UbillingTelegram();
         $telegram->setToken($this->settings['TELEGRAM_BOTTOKEN']);
         $rawContacts = $telegram->getBotContacts();
-        $allEmployeeData = ts_GetAllEmployeeData();
+        $allEmployeeData = em_EmployeeGetAllData();
 
         if (!empty($allEmployeeData)) {
             foreach ($allEmployeeData as $io => $each) {

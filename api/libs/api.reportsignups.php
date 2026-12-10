@@ -636,7 +636,7 @@ class ReportSignups {
         $tablerows = wf_TableRow($tablecells, 'row1');
 
         if (!empty($signups)) {
-            $employeeLogins = ts_GetAllEmployeeLoginsAssocCached();
+            $employeeLogins = em_EmployeeGetAllLoginsAssocCached();
             foreach ($signups as $io => $eachsignup) {
                 $tablecells = wf_TableCell($eachsignup['id']);
                 $tablecells .= wf_TableCell($eachsignup['date']);
@@ -767,7 +767,7 @@ class ReportSignups {
             $chartDataDay = array();
             $curdate = curdate();
             if (!empty($allsignups)) {
-                $employeeLogins = ts_GetAllEmployeeLoginsAssocCached();
+                $employeeLogins = em_EmployeeGetAllLoginsAssocCached();
                 foreach ($allsignups as $io => $eachsignup) {
                     $administratorName = (isset($employeeLogins[$eachsignup['admin']])) ? $employeeLogins[$eachsignup['admin']] : $eachsignup['admin'];
                     if (isset($chartDataMonth[$administratorName])) {

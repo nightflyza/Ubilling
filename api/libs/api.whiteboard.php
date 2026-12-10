@@ -178,8 +178,8 @@ class WhiteBoard {
      */
     protected function loadEmployeeData() {
         $this->activeEmployee[0] = '-';
-        $this->allEmployee = ts_GetAllEmployee();
-        $this->activeEmployee += ts_GetActiveEmployee();
+        $this->allEmployee = em_EmployeeGetAll();
+        $this->activeEmployee += em_EmployeeGetActive();
     }
 
     /**
@@ -315,7 +315,7 @@ class WhiteBoard {
         $result = '';
         if (isset($this->records[$recordId])) {
             $creatorLogin = $this->records[$recordId]['admin'];
-            @$employeeLogins = unserialize(ts_GetAllEmployeeLoginsCached());
+            @$employeeLogins = unserialize(em_EmployeeGetAllLoginsCached());
             $authorRealname = (isset($employeeLogins[$creatorLogin])) ? $employeeLogins[$creatorLogin] : $creatorLogin;
             $result = $authorRealname;
         }

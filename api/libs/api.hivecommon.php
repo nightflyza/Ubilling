@@ -171,8 +171,8 @@ function zb_HivemindGetTaskmanPayload($depth = 1) {
     $tasksDb->where('startdate', 'BETWEEN', $fromDate . "' AND '" . $toDate);
     $tasksDb->orderBy('startdate', 'ASC');
     $allTasks = $tasksDb->getAll('id');
-    $allJobTypes = ts_GetAllJobtypes();
-    $allEmployee = ts_GetAllEmployee();
+    $allJobTypes = jt_JobTypeGetAll();
+    $allEmployee = em_EmployeeGetAll();
 
     if (!empty($allTasks)) {
         if (sizeof($allTasks) >= 3) {

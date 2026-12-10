@@ -85,7 +85,7 @@ class StickyNotify {
      * @return void
      */
     protected function loadEmployeeData() {
-        $allEmployeeTmp = ts_GetAllEmployeeData();
+        $allEmployeeTmp = em_EmployeeGetAllData();
         if (!empty($allEmployeeTmp)) {
             foreach ($allEmployeeTmp as $io => $each) {
                 $this->allEmployee[$each['id']] = $each['name'];

@@ -243,7 +243,7 @@ class Polls {
      * @return void
      */
     protected function loadAdminsName() {
-        @$employeeLogins = unserialize(ts_GetAllEmployeeLoginsCached());
+        @$employeeLogins = unserialize(em_EmployeeGetAllLoginsCached());
         if ( ! empty($employeeLogins)) {
             foreach ($employeeLogins as $login => $name){
                 $this->adminsName[$login] = $name;

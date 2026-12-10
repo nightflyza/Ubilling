@@ -154,7 +154,7 @@ function em_TagSelector($name, $label = '', $selected = '', $br = false) {
  */
 function em_EmployeeRenderList() {
     $result = '';
-    $allEmployee = ts_GetAllEmployeeData();
+    $allEmployee = em_EmployeeGetAllData();
     $allTagNames = stg_get_alltagnames();
     $messages = new UbillingMessageHelper();
     $todayBirthdays = em_EmployeeGetTodayBirthdays($allEmployee);
@@ -278,7 +278,7 @@ function em_EmployeeSave($editemployee) {
         $employeeDb->where('id', '=', $editemployee);
         $employeeDb->save();
 
-        ts_FlushEmployeeCache();
+        em_FlushEmployeeCache();
 
         log_register('EMPLOYEE CHANGE [' . $editemployee . ']');
     }
@@ -337,7 +337,7 @@ function em_EmployeeGetTodayBirthdays($allEmployeeData = array()) {
 function em_employeeEditForm($editemployee) {
     $result = '';
     $editemployee = ubRouting::filters($editemployee, 'int');
-    $employeedata = stg_get_employee_data($editemployee);
+    $employeedata = em_EmployeeGetData($editemployee);
     if (!empty($employeedata)) {
         $actflag = ($employeedata['active']) ? true : false;
 
@@ -399,7 +399,7 @@ function em_EmployeeAdd($name, $job, $mobile = '', $telegram = '', $admlogin = '
     $employeeDb->create();
     $employee_id = $employeeDb->getLastId();
 
-    ts_FlushEmployeeCache();
+    em_FlushEmployeeCache();
 
     log_register('EMPLOYEE ADD [' . $employee_id . ']`' . $name . '` JOB `' . $job . '`');
 }
@@ -417,7 +417,7 @@ function em_EmployeeDelete($id) {
     $employeeDb->where('id', '=', $id);
     $employeeDb->delete();
 
-    ts_FlushEmployeeCache();
+    em_FlushEmployeeCache();
 
     log_register('EMPLOYEE DEL [' . $id . ']');
 }
@@ -429,7 +429,7 @@ function em_EmployeeDelete($id) {
  * 
  * @return string
  */
-function stg_get_employee_name($id) {
+function em_EmployeeGetName($id) {
     $result = '';
     $id = ubRouting::filters($id, 'int');
     $employeeDb = new NyanORM('employee');
@@ -448,7 +448,7 @@ function stg_get_employee_name($id) {
  * 
  * @return array
  */
-function stg_get_employee_data($id) {
+function em_EmployeeGetData($id) {
     $result = array();
     $id = ubRouting::filters($id, 'int');
     $employeeDb = new NyanORM('employee');
@@ -465,7 +465,7 @@ function stg_get_employee_data($id) {
  * 
  * @return array
  */
-function ts_GetAllEmployee() {
+function em_EmployeeGetAll() {
     $result = array();
     $employeeDb = new NyanORM('employee');
     $rawResult = $employeeDb->getAll();
@@ -482,7 +482,7 @@ function ts_GetAllEmployee() {
  * 
  * @return array
  */
-function ts_GetAllEmployeeData() {
+function em_EmployeeGetAllData() {
     $result = array();
     $employeeDb = new NyanORM('employee');
     $rawResult = $employeeDb->getAll();
@@ -499,7 +499,7 @@ function ts_GetAllEmployeeData() {
  * 
  * @return array
  */
-function ts_GetActiveEmployee() {
+function em_EmployeeGetActive() {
     $result = array();
     $employeeDb = new NyanORM('employee');
     $employeeDb->where('active', '=', '1');
@@ -517,7 +517,7 @@ function ts_GetActiveEmployee() {
  *
  * @return void
  */
-function ts_FlushEmployeeCache() {
+function em_FlushEmployeeCache() {
     $cache = new UbillingCache();
     $cache->delete('EMPLOYEE_ACTIVE');
     $cache->delete('EMPLOYEE_LOGINS');
@@ -529,14 +529,14 @@ function ts_FlushEmployeeCache() {
  * 
  * @return array
  */
-function ts_GetActiveEmployeeCached() {
+function em_EmployeeGetActiveCached() {
     $cacheTimeout=86400;
     $cacheKey='EMPLOYEE_ACTIVE';
     $cache=new UbillingCache();
     $result=array();
     $result=$cache->get($cacheKey,$cacheTimeout);
     if(empty($result)){
-        $result=ts_GetActiveEmployee();
+        $result=em_EmployeeGetActive();
         $cache->set($cacheKey,$result,$cacheTimeout);
     }
 
@@ -549,7 +549,7 @@ function ts_GetActiveEmployeeCached() {
  * 
  * @return array
  */
-function ts_GetActiveEmployeeLogins() {
+function em_EmployeeGetActiveLogins() {
     $result = array();
     $employeeDb = new NyanORM('employee');
     $employeeDb->where('active', '=', '1');
@@ -569,7 +569,7 @@ function ts_GetActiveEmployeeLogins() {
  * 
  * @return string serialized array
  */
-function ts_GetAllEmployeeLogins() {
+function em_EmployeeGetAllLogins() {
     global $ubillingConfig;
     $altCfg = $ubillingConfig->getAlter();
     $namesFlag = (@$altCfg['ADMIN_NAMES']) ? true : false;
@@ -597,12 +597,12 @@ function ts_GetAllEmployeeLogins() {
  * 
  * @return string serialized array
  */
-function ts_GetAllEmployeeLoginsCached() {
+function em_EmployeeGetAllLoginsCached() {
     $result = '';
     $cache = new UbillingCache();
     $cacheTime = 86400;
     $result = $cache->getCallback('EMPLOYEE_LOGINS', function () {
-        return (ts_GetAllEmployeeLogins());
+        return (em_EmployeeGetAllLogins());
     }, $cacheTime);
 
     return ($result);
@@ -613,9 +613,9 @@ function ts_GetAllEmployeeLoginsCached() {
  * 
  * @return array
  */
-function ts_GetAllEmployeeLoginsAssocCached() {
+function em_EmployeeGetAllLoginsAssocCached() {
     $result = array();
-    $raw = ts_GetAllEmployeeLoginsCached();
+    $raw = em_EmployeeGetAllLoginsCached();
     if (!empty($raw)) {
         $result = unserialize($raw);
     }
@@ -630,7 +630,7 @@ function ts_GetAllEmployeeLoginsAssocCached() {
  * 
  * @return array
  */
-function ts_EmployeeFilterTagId($allEmployeeData, $tagId) {
+function em_EmployeeFilterTagId($allEmployeeData, $tagId) {
     $result = array();
     if (!empty($allEmployeeData)) {
         foreach ($allEmployeeData as $io => $each) {
@@ -650,7 +650,7 @@ function ts_EmployeeFilterTagId($allEmployeeData, $tagId) {
  * 
  * @return array
  */
-function ts_EmployeeFilterAppointment($allEmployeeData, $appointment) {
+function em_EmployeeFilterAppointment($allEmployeeData, $appointment) {
     $result = array();
     if (!empty($allEmployeeData)) {
         foreach ($allEmployeeData as $io => $each) {
@@ -669,7 +669,7 @@ function ts_EmployeeFilterAppointment($allEmployeeData, $appointment) {
  * 
  * @return int|false
  */
-function ts_GetEmployeeByLogin($login) {
+function em_EmployeeGetByLogin($login) {
     $result = false;
     $login = ubRouting::filters($login, 'mres');
     $employeeDb = new NyanORM('employee');
@@ -689,7 +689,7 @@ function ts_GetEmployeeByLogin($login) {
  * 
  * @return int|false
  */
-function ts_GetEmployeeByLoginFast($login) {
+function em_EmployeeGetByLoginFast($login) {
     $result = false;
     $login = ubRouting::filters($login, 'login');
     $cacheTimeout = 86400;

@@ -138,7 +138,7 @@ if (cfr('CREDIT')) {
                 $result = '';
                 $curMonth = curmonth();
                 $curDay = curdate();
-                @$employeeNames = unserialize(ts_GetAllEmployeeLoginsCached());
+                @$employeeNames = unserialize(em_EmployeeGetAllLoginsCached());
                 if (!empty($this->userLogin)) {
                     $this->loadData();
                 }

@@ -55,7 +55,7 @@ if (cfr('TASKMANSEARCH')) {
          * @return void
          */
         protected function loadAllEmployee() {
-            $this->allEmployee = ts_GetAllEmployee();
+            $this->allEmployee = em_EmployeeGetAll();
         }
 
         /**
@@ -65,7 +65,7 @@ if (cfr('TASKMANSEARCH')) {
          */
         protected function loadAdmins() {
             $all = rcms_scandir(USERS_PATH);
-            @$employeeLogins = unserialize(ts_GetAllEmployeeLoginsCached());
+            @$employeeLogins = unserialize(em_EmployeeGetAllLoginsCached());
             if (!empty($all)) {
                 foreach ($all as $io => $each) {
                     $adminName = (isset($employeeLogins[$each])) ? $employeeLogins[$each] : $each;
@@ -80,7 +80,7 @@ if (cfr('TASKMANSEARCH')) {
          * @return void
          */
         protected function loadActiveEmployee() {
-            $this->activeEmployee = ts_GetActiveEmployee();
+            $this->activeEmployee = em_EmployeeGetActive();
         }
 
         /**
@@ -101,7 +101,7 @@ if (cfr('TASKMANSEARCH')) {
          * @return void
          */
         protected function loadJobtypes() {
-            $this->allJobtypes = ts_GetAllJobtypes();
+            $this->allJobtypes = jt_JobTypeGetAll();
         }
 
         /**

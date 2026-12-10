@@ -450,7 +450,7 @@ class CapabilitiesDirectory {
         $stateSelector = array();
         $employeeSelector = array();
         $employeeSelector['NULL'] = '-';
-        $employeeLogins = ts_GetAllEmployeeLoginsCached();
+        $employeeLogins = em_EmployeeGetAllLoginsCached();
         $employeeLogins = unserialize($employeeLogins);
 
         if (isset($this->availids[$id])) {

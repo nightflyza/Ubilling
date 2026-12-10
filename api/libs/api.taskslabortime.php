@@ -115,7 +115,7 @@ class TasksLaborTime {
      * @return void
      */
     protected function loadEmployee() {
-        $this->allEmployee = ts_GetAllEmployee();
+        $this->allEmployee = em_EmployeeGetAll();
     }
 
     /**

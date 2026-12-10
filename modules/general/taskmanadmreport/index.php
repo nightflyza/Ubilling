@@ -47,7 +47,7 @@ if (cfr('TASKMANADMREP')) {
          * @return void
          */
         protected function loadJobtypes() {
-            $this->allJobtypes = ts_GetAllJobtypes();
+            $this->allJobtypes = jt_JobTypeGetAll();
         }
 
         /**
@@ -56,7 +56,7 @@ if (cfr('TASKMANADMREP')) {
          * @return void
          */
         protected function loadEmployeeData() {
-            @$this->allEmployeeLogins = unserialize(ts_GetAllEmployeeLoginsCached());
+            @$this->allEmployeeLogins = unserialize(em_EmployeeGetAllLoginsCached());
         }
 
         /**

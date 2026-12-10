@@ -118,7 +118,7 @@ class TaskmanTracking {
      * @return void
      */
     protected function loadEmployee() {
-        $this->allEmployee = ts_GetAllEmployee();
+        $this->allEmployee = em_EmployeeGetAll();
     }
 
     /**
@@ -127,7 +127,7 @@ class TaskmanTracking {
      * @return void
      */
     protected function loadJobtypes() {
-        $this->allJobtypes = ts_GetAllJobtypes();
+        $this->allJobtypes = jt_JobTypeGetAll();
     }
 
     /**

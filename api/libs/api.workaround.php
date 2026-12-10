@@ -1284,7 +1284,7 @@ function web_GrepLogByUser($login, $deepSearch = false) {
     $defaultDepth = $ubillingConfig->getAlterParam('LIFESTORY_DEFAULT_DEPTH', 0);
     $login = ubRouting::filters($login, 'login');
     $login = '(' . $login . ')';
-    @$employeeNames = ts_GetAllEmployeeLoginsAssocCached();
+    @$employeeNames = em_EmployeeGetAllLoginsAssocCached();
     $query = 'SELECT * FROM `weblogs` 
         WHERE MATCH(`event`) AGAINST ("+'.$login.'" IN BOOLEAN MODE)
         ORDER BY `date` DESC';

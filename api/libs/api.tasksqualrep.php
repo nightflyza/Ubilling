@@ -160,7 +160,7 @@ class TasksQualRep {
      * @return void
      */
     protected function loadEmployee() {
-        $this->allEmployeeNames = ts_GetAllEmployee();
+        $this->allEmployeeNames = em_EmployeeGetAll();
     }
 
     /**
@@ -222,7 +222,7 @@ class TasksQualRep {
 
         $dataDay = $this->taskRanks->getReportData($this->dateCurrentDay, $this->dateCurrentDay);
         if (!empty($dataDay)) {
-            $employeeLogins = ts_GetAllEmployeeLoginsAssocCached();
+            $employeeLogins = em_EmployeeGetAllLoginsAssocCached();
             $totalCount = 0;
             foreach ($dataDay as $stateId => $stateData) {
                 $totalCount += $stateData['count'];
@@ -465,8 +465,8 @@ class TasksQualRep {
      */
     public function renderCallsReport() {
         $result = '';
-        $allEmployeeLogins = ts_GetAllEmployeeLoginsAssocCached();
-        $activeEmployeeLogins = ts_GetActiveEmployeeLogins();
+        $allEmployeeLogins = em_EmployeeGetAllLoginsAssocCached();
+        $activeEmployeeLogins = em_EmployeeGetActiveLogins();
         if (!empty($activeEmployeeLogins)) {
             $activeEmployeeLogins = array_flip($activeEmployeeLogins);
         }

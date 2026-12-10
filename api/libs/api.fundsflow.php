@@ -748,7 +748,7 @@ class FundsFlow {
         $timeIntervalColoringFlag = ($timeIntervalPalette) ? true : false;
         $allcashtypes = $this->getCashTypeNames();
         $allservicenames = zb_VservicesGetAllNamesLabeled();
-        @$employeeNames = unserialize(ts_GetAllEmployeeLoginsCached());
+        @$employeeNames = unserialize(em_EmployeeGetAllLoginsCached());
         $result = '';
 
         $tablecells = '';

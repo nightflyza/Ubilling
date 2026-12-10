@@ -148,7 +148,7 @@ if (cfr('PERMISSIONS')) {
          * @return array
          */
         protected function getAdministratorNames() {
-            $result = ts_GetAllEmployeeLoginsCached();
+            $result = em_EmployeeGetAllLoginsCached();
             $result = unserialize($result);
             return($result);
         }

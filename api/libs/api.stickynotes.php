@@ -631,7 +631,7 @@ class StickyNotes {
         }
 
         $alladmins = rcms_scandir(USERS_PATH);
-        $adminNames = ts_GetAllEmployeeLoginsCached();
+        $adminNames = em_EmployeeGetAllLoginsCached();
         $adminNames = unserialize($adminNames);
 
         $inputs = wf_tag('label') . __('Text') . ': ' . wf_tag('br') . wf_tag('label', true);
@@ -676,7 +676,7 @@ class StickyNotes {
             $revDayWeek = (!empty($revData['dayweek'])) ? $revData['dayweek'] : 1488; //zero value in database
 
             $alladmins = rcms_scandir(USERS_PATH);
-            $adminNames = ts_GetAllEmployeeLoginsCached();
+            $adminNames = em_EmployeeGetAllLoginsCached();
             $adminNames = unserialize($adminNames);
 
             $inputs = wf_tag('label') . __('Text') . ': ' . wf_tag('br') . wf_tag('label', true);

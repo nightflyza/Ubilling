@@ -211,7 +211,7 @@ if (cfr('TASKMAN')) {
                 $extendedDoneAlterListOnly = ($extendedDoneAlterStylingBool and $extendedDoneAlterStyling == 2);
 
                 //custom jobtypes color styling
-                $customJobColorStyle = ts_GetAllJobtypesColorStyles();
+                $customJobColorStyle = jt_JobTypeGetColorStyles();
                 /** ////////////////////////////////////////
                  * rendering of primary full calendar view
                  * //////////////////////////////////////// */
@@ -311,7 +311,7 @@ if (cfr('TASKMAN')) {
                     $taskAccess = false;
                     $taskEmployeeId = $taskData['employee'];
                     $myLogin = whoami();
-                    $myEmployeeId = ts_GetEmployeeByLoginFast($myLogin);
+                    $myEmployeeId = em_EmployeeGetByLoginFast($myLogin);
                     if (!empty($myEmployeeId)) {
                         if ($taskEmployeeId == $myEmployeeId) {
                             $taskAccess = true;

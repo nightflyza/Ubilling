@@ -29,13 +29,13 @@ if (cfr('EMPLOYEEDIR')) {
 
     //jobtype creation
     if (ubRouting::checkPost(array('addjobtype', 'newjobtype'))) {
-        stg_add_jobtype(ubRouting::post('newjobtype'), ubRouting::post('newjobcolor'));
+        jt_JobTypeAdd(ubRouting::post('newjobtype'), ubRouting::post('newjobcolor'));
         ubRouting::nav('?module=employee');
     }
 
     //existing jobtype deletion
     if (ubRouting::checkGet('deletejob', false)) {
-        stg_delete_jobtype(ubRouting::get('deletejob'));
+        jt_JobTypeDelete(ubRouting::get('deletejob'));
         ubRouting::nav('?module=employee');
     }
 
@@ -45,12 +45,12 @@ if (cfr('EMPLOYEEDIR')) {
 
         //updating jobtype
         if (ubRouting::checkPost('editjobtype')) {
-            em_JobTypeSave($editjobId);
+            jt_JobTypeSave($editjobId);
             ubRouting::nav('?module=employee');
         }
 
         //rendering job type editing form
-        show_window(__('Edit') . ' ' . __('Job type'), em_JobTypeEditForm($editjobId));
+        show_window(__('Edit') . ' ' . __('Job type'), jt_JobTypeEditForm($editjobId));
         show_window('', wf_BackLink('?module=employee', 'Back', true, 'ubButton'));
     }
 
@@ -74,7 +74,7 @@ if (cfr('EMPLOYEEDIR')) {
     //listing available employee and jobtypes
     if (!ubRouting::checkGet('editemployee') AND ! ubRouting::checkGet('editjob')) {
         em_EmployeeRenderList();
-        em_JobTypeRenderList();
+        jt_JobTypeRenderList();
     }
 } else {
     show_error(__('You cant control this module'));

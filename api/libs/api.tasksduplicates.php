@@ -139,7 +139,7 @@ class TasksDuplicates {
      * @return void
      */
     protected function loadJobTypes() {
-        $this->allJobtypes = ts_GetAllJobtypes();
+        $this->allJobtypes = jt_JobTypeGetAll();
     }
 
     /**
@@ -148,7 +148,7 @@ class TasksDuplicates {
      * @return void
      */
     protected function loadEmployee() {
-        $this->allEmployee = ts_GetAllEmployee();
+        $this->allEmployee = em_EmployeeGetAll();
     }
 
     /**

@@ -979,7 +979,7 @@ function web_TicketReplies($ticketid, $ticketreplies = array()) {
     $result = '';
     $ticketid = ubRouting::filters($ticketid, 'int');
     $ticketdata = zb_TicketGetData($ticketid);
-    @$employeeNames = unserialize(ts_GetAllEmployeeLoginsCached());
+    @$employeeNames = unserialize(em_EmployeeGetAllLoginsCached());
     $userRealName = __('Unknown');
 
     if (empty($ticketreplies)) {

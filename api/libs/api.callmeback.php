@@ -309,7 +309,7 @@ class CallMeBack {
     public function getAjProcessedList() {
         $allCalls = $this->getDoneCalls();
         if (!empty($allCalls)) {
-            $allEmployeeLogins = ts_GetAllEmployeeLoginsAssocCached();
+            $allEmployeeLogins = em_EmployeeGetAllLoginsAssocCached();
             $this->initTelepathy();
             $json = new wf_JqDtHelper();
             foreach ($allCalls as $io => $each) {

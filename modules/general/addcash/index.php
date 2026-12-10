@@ -17,8 +17,8 @@ if (cfr('CASH')) {
             if ($cash != '') {
                 if (zb_checkMoney($cash)) {
                     $whoami = whoami();
-                    $employeeId = ts_GetEmployeeByLogin($whoami);
-                    $employeeData = stg_get_employee_data($employeeId);
+                    $employeeId = em_EmployeeGetByLogin($whoami);
+                    $employeeData = em_EmployeeGetData($employeeId);
                     $employeeLimit = @$employeeData['amountLimit'];
                     $lastDKErrorParam = '';
 

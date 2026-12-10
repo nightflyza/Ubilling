@@ -11,11 +11,11 @@
  * 
  * @return string
  */
-function em_JobTypeEditForm($editjobId) {
+function jt_JobTypeEditForm($editjobId) {
     $result = '';
     $editjobId = ubRouting::filters($editjobId, 'int');
-    $jobdata = stg_get_jobtype_name($editjobId);
-    $jobcolor = stg_get_jobtype_color($editjobId);
+    $jobdata = jt_JobTypeGetName($editjobId);
+    $jobcolor = jt_JobTypeGetColor($editjobId);
     $jobinputs = wf_TextInput('editjobtype', 'Job type', $jobdata, true, 20);
     $jobinputs .= wf_ColPicker('editjobcolor', __('Color'), $jobcolor, true, 10);
     $jobinputs .= wf_Submit('Save');
@@ -30,7 +30,7 @@ function em_JobTypeEditForm($editjobId) {
  * 
  * @return void
  */
-function em_JobTypeSave($editjobId) {
+function jt_JobTypeSave($editjobId) {
     if (ubRouting::checkPost('editjobtype')) {
         $jobTypesDb = new NyanORM('jobtypes');
         $jobTypesDb->data('jobname', ubRouting::post('editjobtype', 'mres'));
@@ -38,7 +38,7 @@ function em_JobTypeSave($editjobId) {
         $jobTypesDb->where('id', '=', $editjobId);
         $jobTypesDb->save();
 
-        ts_FlushJobtypesCache();
+        jt_FlushJobtypesCache();
 
         log_register('JOBTYPE CHANGE [' . $editjobId . '] `' . ubRouting::post('editjobtype') . '`');
     }
@@ -49,10 +49,10 @@ function em_JobTypeSave($editjobId) {
  * 
  * @return void
  */
-function em_JobTypeRenderList() {
+function jt_JobTypeRenderList() {
     $result = '';
     $messages = new UbillingMessageHelper();
-    $allJobTypes = ts_GetAllJobtypesDataCached();
+    $allJobTypes = jt_JobTypeGetAllDataCached();
 
     if (!empty($allJobTypes)) {
         $cells = wf_TableCell(__('ID'));
@@ -83,7 +83,7 @@ function em_JobTypeRenderList() {
 
 
     $createJtLabel = __('Create') . ' ' . __('Job type');
-    $creationLink = wf_modalAuto(wf_img_sized('skins/add_icon.png', $createJtLabel), $createJtLabel, em_JobTypeCreateForm());
+    $creationLink = wf_modalAuto(wf_img_sized('skins/add_icon.png', $createJtLabel), $createJtLabel, jt_JobTypeCreateForm());
     show_window(__('Job types') . ' ' . $creationLink, $result);
 }
 
@@ -92,7 +92,7 @@ function em_JobTypeRenderList() {
  * 
  * @return string
  */
-function em_JobTypeCreateForm() {
+function jt_JobTypeCreateForm() {
     $result = '';
     $inputs = wf_HiddenInput('addjobtype', 'true');
     $inputs .= wf_TextInput('newjobtype', __('Job type'), '', true, 30);
@@ -112,7 +112,7 @@ function em_JobTypeCreateForm() {
  * 
  * @return void
  */
-function stg_add_jobtype($jobtype, $jobcolor) {
+function jt_JobTypeAdd($jobtype, $jobcolor) {
     $jobtype = ubRouting::filters($jobtype,'safe');
     $jobcolor = ubRouting::filters($jobcolor,'mres');
     $jobtype = trim($jobtype);
@@ -123,7 +123,7 @@ function stg_add_jobtype($jobtype, $jobcolor) {
     $jobTypesDb->data('jobcolor', $jobcolor);
     $jobTypesDb->create();
 
-    ts_FlushJobtypesCache();
+    jt_FlushJobtypesCache();
 
     log_register('JOBTYPE ADD `' . $jobtype . '`');
 }
@@ -135,13 +135,13 @@ function stg_add_jobtype($jobtype, $jobcolor) {
  * 
  * @return void
  */
-function stg_delete_jobtype($id) {
+function jt_JobTypeDelete($id) {
     $id = ubRouting::filters($id, 'int');
     $jobTypesDb = new NyanORM('jobtypes');
     $jobTypesDb->where('id', '=', $id);
     $jobTypesDb->delete();
     
-    ts_FlushJobtypesCache();
+    jt_FlushJobtypesCache();
 
     log_register('JOBTYPE DEL [' . $id . ']');
 }
@@ -153,7 +153,7 @@ function stg_delete_jobtype($id) {
  * 
  * @return string
  */
-function stg_get_jobtype_name($id) {
+function jt_JobTypeGetName($id) {
     $result='';
     $id=ubRouting::filters($id, 'int');
     $jobTypesDb = new NyanORM('jobtypes');
@@ -172,7 +172,7 @@ function stg_get_jobtype_name($id) {
  * 
  * @return string
  */
-function stg_get_jobtype_color($id) {
+function jt_JobTypeGetColor($id) {
     $result='';
     $id=ubRouting::filters($id, 'int');
     $jobTypesDb = new NyanORM('jobtypes');
@@ -189,7 +189,7 @@ function stg_get_jobtype_color($id) {
  * 
  * @return array
  */
-function ts_GetAllJobtypes() {
+function jt_JobTypeGetAll() {
     $result=array();
     $jobTypesDb = new NyanORM('jobtypes');
     $rawResult=$jobTypesDb->getAll();
@@ -207,7 +207,7 @@ function ts_GetAllJobtypes() {
  *
  * @return void
  */
-function ts_FlushJobtypesCache() {
+function jt_FlushJobtypesCache() {
     $cache = new UbillingCache();
     $cache->delete('JOBTYPES');
     $cache->delete('JOBTYPES_COLORS');
@@ -219,14 +219,14 @@ function ts_FlushJobtypesCache() {
  * 
  * @return array
  */
-function ts_GetAllJobtypesCached() {
+function jt_JobTypeGetAllCached() {
     $cacheTimeout=86400;
     $cacheKey='JOBTYPES';
     $cache=new UbillingCache();
     $result=array();
     $result=$cache->get($cacheKey,$cacheTimeout);
     if(empty($result)){
-        $result=ts_GetAllJobtypes();
+        $result=jt_JobTypeGetAll();
         $cache->set($cacheKey,$result,$cacheTimeout);
     }
     return ($result);
@@ -237,7 +237,7 @@ function ts_GetAllJobtypesCached() {
  * 
  * @return array
  */
-function ts_GetAllJobColors() {
+function jt_JobTypeGetAllColors() {
     $result=array();
     $jobTypesDb = new NyanORM('jobtypes');
     $rawResult=$jobTypesDb->getAll();
@@ -255,14 +255,14 @@ function ts_GetAllJobColors() {
  * 
  * @return array
  */
-function ts_GetAllJobColorsCached() {
+function jt_JobTypeGetAllColorsCached() {
     $cacheTimeout=3600;
     $cacheKey='JOBTYPES_COLORS';
     $cache=new UbillingCache();
     $result=array();
     $result=$cache->get($cacheKey,$cacheTimeout);
     if(empty($result)){
-        $result=ts_GetAllJobColors();
+        $result=jt_JobTypeGetAllColors();
         $cache->set($cacheKey,$result,$cacheTimeout);
     }
     return ($result);
@@ -273,7 +273,7 @@ function ts_GetAllJobColorsCached() {
  * 
  * @return array
  */
-function ts_GetAllJobtypesData() {
+function jt_JobTypeGetAllData() {
     $result=array();
     $jobTypesDb = new NyanORM('jobtypes');
     $rawResult=$jobTypesDb->getAll();
@@ -290,7 +290,7 @@ function ts_GetAllJobtypesData() {
  * 
  * @return array
  */
-function ts_GetAllJobtypesDataCached() {
+function jt_JobTypeGetAllDataCached() {
     $cacheTimeout=3600;
     $cacheKey='JOBTYPES_DATA';
     $cache=new UbillingCache();
@@ -298,7 +298,7 @@ function ts_GetAllJobtypesDataCached() {
 
     $result=$cache->get($cacheKey,$cacheTimeout);
     if(empty($result)){
-        $result=ts_GetAllJobtypesData();
+        $result=jt_JobTypeGetAllData();
         $cache->set($cacheKey,$result,$cacheTimeout);
     }
     return ($result);
@@ -309,9 +309,9 @@ function ts_GetAllJobtypesDataCached() {
  * 
  * @return string
  */
-function ts_GetAllJobtypesColorStyles() {
+function jt_JobTypeGetColorStyles() {
     $customJobColorStyle = wf_tag('style');
-    $alljobcolors = ts_GetAllJobColorsCached();
+    $alljobcolors = jt_JobTypeGetAllColorsCached();
     if (!empty($alljobcolors)) {
         foreach ($alljobcolors as $jcio => $eachjobcolor) {
             if (!empty($eachjobcolor)) {

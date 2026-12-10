@@ -172,7 +172,7 @@ class TaskFlow {
      * @return void
      */
     protected function loadEmployee() {
-        $employeeTmp = ts_GetAllEmployeeData();
+        $employeeTmp = em_EmployeeGetAllData();
         foreach ($employeeTmp as $io => $each) {
             $this->allEmployee[$each['id']] = $each['name'];
             if ($each['active']) {
@@ -187,7 +187,7 @@ class TaskFlow {
      * @return void
      */
     protected function loadJobTypes() {
-        $this->allJobTypes = ts_GetAllJobtypes();
+        $this->allJobTypes = jt_JobTypeGetAll();
     }
 
     /**

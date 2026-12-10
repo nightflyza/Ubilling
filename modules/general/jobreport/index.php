@@ -9,10 +9,10 @@ if ($system->checkForRight('EMPLOYEE')) {
      */
     function ts_EmployeeMonthGraphs() {
         $curmonth = curmonth();
-        $employees = ts_GetAllEmployee();
+        $employees = em_EmployeeGetAll();
         $month_jobs_q = "SELECT `workerid`,`jobid` from `jobs` WHERE `date` LIKE '" . $curmonth . "%'";
         $alljobs = simple_queryall($month_jobs_q);
-        $jobtypes = ts_GetAllJobtypes();
+        $jobtypes = jt_JobTypeGetAll();
 
         $jobdata = array();
         $result = '';

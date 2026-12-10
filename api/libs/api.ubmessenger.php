@@ -296,7 +296,7 @@ class UBMessenger {
      * @return void
      */
     protected function loadEmployeeNames() {
-        $this->allEmployeeNames = ts_GetAllEmployeeLoginsAssocCached();
+        $this->allEmployeeNames = em_EmployeeGetAllLoginsAssocCached();
     }
 
     /**

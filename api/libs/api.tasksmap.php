@@ -153,7 +153,7 @@ class TasksMap {
      * @return void
      */
     protected function loadJobTypes() {
-        $this->allJobTypes = ts_GetAllJobtypes();
+        $this->allJobTypes = jt_JobTypeGetAll();
     }
 
     /**

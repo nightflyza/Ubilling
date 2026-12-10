@@ -1532,7 +1532,7 @@ class Warehouse {
         $this->loadReserveHistory();
         if (!empty($this->allReserveHistory)) {
 
-            $employeeLogins = unserialize(ts_GetAllEmployeeLoginsCached());
+            $employeeLogins = unserialize(em_EmployeeGetAllLoginsCached());
             foreach ($this->allReserveHistory as $io => $each) {
                 $operationType = '';
                 $administratorName = (isset($employeeLogins[$each['admin']])) ? $employeeLogins[$each['admin']] : $each['admin'];
@@ -1580,7 +1580,7 @@ class Warehouse {
         $result = array();
         $all = rcms_scandir(USERS_PATH);
         if (!empty($all)) {
-            $employeeLogins = unserialize(ts_GetAllEmployeeLoginsCached());
+            $employeeLogins = unserialize(em_EmployeeGetAllLoginsCached());
             foreach ($all as $each) {
                 $administratorName = (isset($employeeLogins[$each])) ? $employeeLogins[$each] : $each;
                 $result[$each] = $administratorName;
@@ -1629,7 +1629,7 @@ class Warehouse {
                 $dateTo = strtotime($dateTo);
 
                 if (!empty($this->allReserveHistory)) {
-                    $employeeLogins = unserialize(ts_GetAllEmployeeLoginsCached());
+                    $employeeLogins = unserialize(em_EmployeeGetAllLoginsCached());
 
                     $cells = wf_TableCell(__('ID'));
                     $cells .= wf_TableCell(__('Date'));
@@ -2696,7 +2696,7 @@ class Warehouse {
         if (isset($this->allIncoming[$id])) {
             $operationData = $this->allIncoming[$id];
 
-            $employeeLogins = unserialize(ts_GetAllEmployeeLoginsCached());
+            $employeeLogins = unserialize(em_EmployeeGetAllLoginsCached());
             $administratorName = (isset($employeeLogins[$operationData['admin']])) ? $employeeLogins[$operationData['admin']] : $operationData['admin'];
 
             $cells = wf_TableCell(__('ID') . ' ' . $this->qrControl('in', $id), '30%', 'row2');
@@ -3227,7 +3227,7 @@ class Warehouse {
         switch ($destMark) {
             case 'task':
                 $tasksTmp = array();
-                $allJobTypes = ts_GetAllJobtypes();
+                $allJobTypes = jt_JobTypeGetAll();
                 $allUndoneTasks = ts_GetUndoneTasksArray();
                 $taskOutDateFlag = (@$this->altCfg['WAREHOUSE_TASKOUTDATE']) ? true : false;
                 $taskOutEmpFlag = (@$this->altCfg['WAREHOUSE_TASKOUTEMPLOYEE']) ? true : false;
@@ -3434,7 +3434,7 @@ class Warehouse {
         if (isset($this->allOutcoming[$id])) {
             $operationData = $this->allOutcoming[$id];
 
-            $employeeLogins = unserialize(ts_GetAllEmployeeLoginsCached());
+            $employeeLogins = unserialize(em_EmployeeGetAllLoginsCached());
             $administratorName = (isset($employeeLogins[$operationData['admin']])) ? $employeeLogins[$operationData['admin']] : $operationData['admin'];
             $itemTypeLink = wf_Link(self::URL_ME . '&' . self::URL_VIEWERS . '&itemhistory=' . $operationData['itemtypeid'], @$this->allItemTypeNames[$operationData['itemtypeid']]);
 
@@ -4978,7 +4978,7 @@ class Warehouse {
 
             if (!empty($tmpArr)) {
                 krsort($tmpArr);
-                $employeeLogins = unserialize(ts_GetAllEmployeeLoginsCached());
+                $employeeLogins = unserialize(em_EmployeeGetAllLoginsCached());
                 $columns = array(
                     __('Date'),
                     __('Type'),
@@ -5183,7 +5183,7 @@ class Warehouse {
 
                 if (!empty($tmpArr)) {
                     krsort($tmpArr);
-                    $employeeLogins = unserialize(ts_GetAllEmployeeLoginsCached());
+                    $employeeLogins = unserialize(em_EmployeeGetAllLoginsCached());
                     $allTasksAddress = ts_GetAllTasksAddress();
                     $cells = wf_TableCell(__('Date'));
                     $cells .= wf_TableCell(__('Type'));

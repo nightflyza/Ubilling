@@ -1886,7 +1886,7 @@ function zb_SwitchReplaceForm($fromSwitchId) {
     $raw = simple_queryall($query);
     $paramsNp = array();
     $employee = array();
-    $employee = ts_GetActiveEmployee();
+    $employee = em_EmployeeGetActive();
     $messages=new UbillingMessageHelper();
 
     if (!empty($raw)) {
@@ -1931,7 +1931,7 @@ function zb_SwitchReplace($fromId, $toId, $employeeId) {
     $employeeId = ubRouting::filters($employeeId, 'int');
 
     $switchesDb = new NyanORM('switches');
-    $allEmployees = ts_GetAllEmployee();
+    $allEmployees = em_EmployeeGetAll();
     $fromData = zb_SwitchGetData($fromId);
     $toData = zb_SwitchGetData($toId);
 

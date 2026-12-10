@@ -344,7 +344,7 @@ class Salary {
      * @return void
      */
     protected function loadJobtypes() {
-        $this->allJobtypes = ts_GetAllJobtypes();
+        $this->allJobtypes = jt_JobTypeGetAll();
     }
 
     /**

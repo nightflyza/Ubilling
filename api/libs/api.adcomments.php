@@ -391,7 +391,7 @@ class ADcomments {
         $this->setItem($item);
         $this->loadComments();
         $this->commentSaver();
-        $employeeLogins = ts_GetAllEmployeeLoginsAssocCached();
+        $employeeLogins = em_EmployeeGetAllLoginsAssocCached();
 
         if (!empty($this->allCommentsData)) {
             foreach ($this->allCommentsData as $io => $each) {
