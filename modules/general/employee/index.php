@@ -13,7 +13,7 @@ if (cfr('EMPLOYEEDIR')) {
         $newEmpAdmLogin = ubRouting::post('employeeadmlogin');
         $newEmpTagId = ubRouting::post('editadtagid');
         $newEmpAmLim = ubRouting::post('amountLimit');
-        $newEmpBirthDate = ubRouting::post('birthdate');
+        $newEmpBirthDate = em_AssembleBirthdate(ubRouting::post('birthdateday'), ubRouting::post('birthdatemonth'), ubRouting::post('birthdateyear'));
 
         em_EmployeeAdd($newEmpName, $newEmpJob, $newEmpMobile, $newEmpTlg, $newEmpAdmLogin, $newEmpTagId, $newEmpAmLim, $newEmpBirthDate);
         $ubCache->delete('EMPLOYEE_LOGINS');

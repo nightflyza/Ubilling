@@ -16,6 +16,8 @@ require_once('api/libs/api.userdata.php');
 require_once('api/libs/api.usersearch.php');
 require_once('api/libs/api.address.php');
 require_once('api/libs/api.telepathy.php');
+require_once('api/libs/api.jobtypes.php');
+require_once('api/libs/api.employee.php');
 require_once('api/libs/api.taskman.php');
 require_once('api/libs/api.networking.php');
 require_once('api/libs/api.dhcp.php');
