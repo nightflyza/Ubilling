@@ -150,6 +150,8 @@ function em_EmployeeSave($editemployee) {
         $employeeDb->where('id', '=', $editemployee);
         $employeeDb->save();
 
+        ts_FlushEmployeeCache();
+
         log_register('EMPLOYEE CHANGE [' . $editemployee . ']');
     }
 }
@@ -258,6 +260,9 @@ function em_JobTypeSave($editjobId) {
         $jobTypesDb->data('jobcolor', ubRouting::post('editjobcolor', 'mres'));
         $jobTypesDb->where('id', '=', $editjobId);
         $jobTypesDb->save();
+
+        ts_FlushJobtypesCache();
+
         log_register('JOBTYPE CHANGE [' . $editjobId . '] `' . ubRouting::post('editjobtype') . '`');
     }
 }
@@ -350,6 +355,9 @@ function em_EmployeeAdd($name, $job, $mobile = '', $telegram = '', $admlogin = '
     nr_query($query);
     $employee_id = simple_query("SELECT LAST_INSERT_ID() as id");
     $employee_id = $employee_id['id'];
+
+    ts_FlushEmployeeCache();
+
     log_register('EMPLOYEE ADD [' . $employee_id . ']`' . $name . '` JOB `' . $job . '`');
 }
 
@@ -364,6 +372,9 @@ function em_EmployeeDelete($id) {
     $id = vf($id, 3);
     $query = "DELETE from `employee` WHERE `id`=" . $id;
     nr_query($query);
+
+    ts_FlushEmployeeCache();
+
     log_register('EMPLOYEE DEL [' . $id . ']');
 }
 
@@ -382,6 +393,9 @@ function stg_add_jobtype($jobtype, $jobcolor) {
     $query = "INSERT INTO `jobtypes` (`id` , `jobname`, `jobcolor`)
               VALUES (NULL , '" . $jobtype . "', '" . $jobcolor . "');";
     nr_query($query);
+
+    ts_FlushJobtypesCache();
+
     log_register('JOBTYPE ADD `' . $jobtype . '`');
 }
 
@@ -396,6 +410,9 @@ function stg_delete_jobtype($id) {
     $id = vf($id, 3);
     $query = "DELETE from `jobtypes` WHERE `id`=" . $id;
     nr_query($query);
+
+    ts_FlushJobtypesCache();
+
     log_register('JOBTYPE DEL [' . $id . ']');
 }
 
@@ -623,6 +640,18 @@ function ts_GetAllJobtypes() {
 }
 
 /**
+ * Flushes jobtypes related cache keys
+ *
+ * @return void
+ */
+function ts_FlushJobtypesCache() {
+    $cache = new UbillingCache();
+    $cache->delete('JOBTYPES');
+    $cache->delete('JOBTYPES_COLORS');
+    $cache->delete('JOBTYPES_DATA');
+}
+
+/**
  * Returns array of cached available jobtypes as id=>name
  * 
  * @return array
@@ -762,6 +791,18 @@ function ts_GetActiveEmployee() {
         }
     }
     return ($result);
+}
+
+/**
+ * Flushes employee related cache keys
+ *
+ * @return void
+ */
+function ts_FlushEmployeeCache() {
+    $cache = new UbillingCache();
+    $cache->delete('EMPLOYEE_ACTIVE');
+    $cache->delete('EMPLOYEE_LOGINS');
+    $cache->delete('EMPLOYEE_MAP');
 }
 
 /**
