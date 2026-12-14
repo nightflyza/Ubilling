@@ -30,3 +30,6 @@ CREATE TABLE IF NOT EXISTS `op_static` (
    KEY `virtualid` (`virtualid`)
 ) ENGINE=MyISAM DEFAULT CHARSET=utf8 AUTO_INCREMENT=1;
 
+-- forgotten indexes patch
+ALTER TABLE `op_transactions` ADD INDEX processed (processed);
+ALTER TABLE `op_transactions` ADD KEY ix_op_transactions_date(DATE);
