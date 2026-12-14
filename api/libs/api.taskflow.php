@@ -34,18 +34,25 @@ class TaskFlow {
     protected $allJobTypes = array();
 
     /**
-     * Task states instance placeholder
+     * Task states instance placeholder (types/icons only by default)
      *
      * @var object
      */
     protected $taskStates = '';
 
     /**
-     * Photostorage object instance for tasks scope
+     * Cached task states for current search/report as taskid=>state
      *
-     * @var object
+     * @var array
      */
-    protected $photoStorage = '';
+    protected $taskStatesMap = array();
+
+    /**
+     * Cached photostorage counters for TASKMAN scope as taskid=>count
+     *
+     * @var array
+     */
+    protected $taskPhotoCounts = array();
 
     /**
      * ADcomments object instance placeholder
@@ -191,23 +198,112 @@ class TaskFlow {
     }
 
     /**
-     * Inits TaskStates instance for further usage
+     * Inits TaskStates instance without loading full states table
      * 
      * @return void
      */
     protected function initTaskStates() {
-        $this->taskStates = new TaskStates();
+        $this->taskStates = new TaskStates(false);
     }
 
     /**
-     * Inits photostorage instance if required
+     * Builds safe comma-separated list of integer IDs for SQL IN ()
+     * 
+     * @param array $ids
+     * 
+     * @return string
+     */
+    protected function buildIntIdList($ids) {
+        $result = '';
+        $safeIds = array();
+        if (!empty($ids)) {
+            foreach ($ids as $io => $eachId) {
+                $safeId = ubRouting::filters($eachId, 'int');
+                if (!empty($safeId)) {
+                    $safeIds[$safeId] = $safeId;
+                }
+            }
+        }
+        if (!empty($safeIds)) {
+            $result = implode(',', $safeIds);
+        }
+        return($result);
+    }
+
+    /**
+     * Loads task states map for given task IDs only as taskid=>state
+     * 
+     * @param array $taskIds
      * 
      * @return void
      */
-    protected function initPhotostorage() {
-        if ($this->altCfg['PHOTOSTORAGE_ENABLED']) {
-            $this->photoStorage = new PhotoStorage('TASKMAN');
+    protected function loadTaskStatesMap($taskIds) {
+        $this->taskStatesMap = array();
+        $idList = $this->buildIntIdList($taskIds);
+        if (!empty($idList)) {
+            $query = "SELECT `taskid`,`state` from `taskstates` WHERE `taskid` IN (" . $idList . ")";
+            $all = simple_queryall($query);
+            if (!empty($all)) {
+                foreach ($all as $io => $each) {
+                    $this->taskStatesMap[$each['taskid']] = $each['state'];
+                }
+            }
         }
+    }
+
+    /**
+     * Returns cached task state for some task ID
+     * 
+     * @param int $taskId
+     * 
+     * @return string
+     */
+    protected function getMappedTaskState($taskId) {
+        $result = '';
+        if (isset($this->taskStatesMap[$taskId])) {
+            $result = $this->taskStatesMap[$taskId];
+        }
+        return($result);
+    }
+
+    /**
+     * Loads photostorage image counters for TASKMAN scope as taskid=>count
+     * 
+     * @param array $taskIds optional task ID filter
+     * 
+     * @return void
+     */
+    protected function loadTaskPhotoCounts($taskIds = array()) {
+        $this->taskPhotoCounts = array();
+        if (@$this->altCfg['PHOTOSTORAGE_ENABLED']) {
+            $query = "SELECT `item`, COUNT(*) AS `cnt` from `photostorage` WHERE `scope`='TASKMAN'";
+            $idList = $this->buildIntIdList($taskIds);
+            if (!empty($idList)) {
+                $query .= " AND `item` IN (" . $idList . ")";
+            }
+            $query .= " GROUP BY `item`";
+            $all = simple_queryall($query);
+            if (!empty($all)) {
+                foreach ($all as $io => $each) {
+                    $this->taskPhotoCounts[$each['item']] = $each['cnt'];
+                }
+            }
+        }
+    }
+
+    /**
+     * Returns cached photostorage images count for some task
+     * 
+     * @param int $taskId
+     * 
+     * @return int
+     */
+    protected function getMappedPhotoCount($taskId) {
+        $result = 0;
+        if (isset($this->taskPhotoCounts[$taskId])) {
+            $result = $this->taskPhotoCounts[$taskId];
+        }
+        return($result);
     }
 
     /**
@@ -231,22 +327,25 @@ class TaskFlow {
     }
 
     /**
-     * Loads existing warehouse outcome operations from database
+     * Loads warehouse outcome counters as taskid=>count
+     * 
+     * @param array $taskIds optional task ID filter
      * 
      * @return void
      */
-    protected function loadWarehouseOutcomes() {
+    protected function loadWarehouseOutcomes($taskIds = array()) {
+        $this->allWarehouseOutcomes = array();
         if ($this->altCfg['WAREHOUSE_ENABLED']) {
-            $outcomes = new NyanORM('wh_out');
-            $outcomes->where('desttype', '=', 'task');
-            $all = $outcomes->getAll();
+            $query = "SELECT `destparam`, COUNT(*) AS `cnt` from `wh_out` WHERE `desttype`='task'";
+            $idList = $this->buildIntIdList($taskIds);
+            if (!empty($idList)) {
+                $query .= " AND `destparam` IN (" . $idList . ")";
+            }
+            $query .= " GROUP BY `destparam`";
+            $all = simple_queryall($query);
             if (!empty($all)) {
                 foreach ($all as $io => $each) {
-                    if (isset($this->allWarehouseOutcomes[$each['destparam']])) {
-                        $this->allWarehouseOutcomes[$each['destparam']] ++;
-                    } else {
-                        $this->allWarehouseOutcomes[$each['destparam']] = 1;
-                    }
+                    $this->allWarehouseOutcomes[$each['destparam']] = $each['cnt'];
                 }
             }
         }
@@ -309,11 +408,6 @@ class TaskFlow {
         $result = '';
         //realy search is required?
         if (ubRouting::checkPost(self::PROUTE_STARTSEARCH)) {
-            //Preloading some data
-            $this->initPhotostorage();
-            $this->loadWarehouseOutcomes();
-            $this->initADcomments();
-
             //search filters setup
             $filterState = ubRouting::post(self::PROUTE_STATE);
             $filterPhoto = ubRouting::post(self::PROUTE_PHOTO);
@@ -322,20 +416,32 @@ class TaskFlow {
             $filterEmployee = ubRouting::post(self::PROUTE_EMPLOYEE);
             $allTimeRange = (ubRouting::checkPost(self::PROUTE_ALLTIME)) ? true : false;
 
-
             $allUndoneTasks = ts_GetUndoneTasksArray($allTimeRange);
             $filteredTasks = array(); // mem overusage? heh.. who cares?! :P
 
             if (!empty($allUndoneTasks)) {
+                $taskIds = array_keys($allUndoneTasks);
+                //preload only data required for current filters/render
+                $this->loadTaskStatesMap($taskIds);
+                if (@$this->altCfg['PHOTOSTORAGE_ENABLED']) {
+                    $this->loadTaskPhotoCounts($taskIds);
+                }
+                if (@$this->altCfg['WAREHOUSE_ENABLED']) {
+                    $this->loadWarehouseOutcomes($taskIds);
+                }
+                if (($filterAdcomments != self::VAL_ANY) and (@$this->altCfg['ADCOMMENTS_ENABLED'])) {
+                    $this->initADcomments();
+                }
+
                 foreach ($allUndoneTasks as $taskId => $taskData) {
                     $filtersMatched = false;
                     //primary task state filtering
-                    if ($this->taskStates->getTaskState($taskId) == $filterState) {
+                    if ($this->getMappedTaskState($taskId) == $filterState) {
                         $filtersMatched = true;
 
                         //photostorage filering
                         if ($filterPhoto != self::VAL_ANY) {
-                            $imagesCount = $this->photoStorage->getImagesCount($taskId);
+                            $imagesCount = $this->getMappedPhotoCount($taskId);
                             if ($filterPhoto == self::VAL_YES AND $imagesCount == 0) {
                                 $filtersMatched = false;
                             }
@@ -434,7 +540,7 @@ class TaskFlow {
             $rows = wf_TableRow($cells, 'row1');
 
             foreach ($filteredTasks as $taskId => $taskData) {
-                $taskState = $this->taskStates->getTaskState($taskId);
+                $taskState = $this->getMappedTaskState($taskId);
                 $taskStateName = $this->taskStates->getStateName($taskState);
                 if (isset($allStateIcons[$taskState])) {
                     $taskStateLabel = wf_img_sized($allStateIcons[$taskState], $taskStateName, 16, 16) . ' ' . $taskStateName;
@@ -444,7 +550,7 @@ class TaskFlow {
                 $cells = wf_TableCell($taskData['id']);
                 $cells .= wf_TableCell($taskStateLabel);
                 if (@$this->altCfg['PHOTOSTORAGE_ENABLED']) {
-                    $imagesCount = $this->photoStorage->getImagesCount($taskId);
+                    $imagesCount = $this->getMappedPhotoCount($taskId);
                     $cells .= wf_TableCell(web_bool_led($imagesCount));
                 }
                 if (@$this->altCfg['WAREHOUSE_ENABLED']) {
@@ -525,8 +631,14 @@ class TaskFlow {
 
             //preparing report data
             if (!empty($allTasks)) {
+                $taskIds = array();
                 foreach ($allTasks as $io => $each) {
-                    $taskState = $this->taskStates->getTaskState($each['id']);
+                    $taskIds[] = $each['id'];
+                }
+                $this->loadTaskStatesMap($taskIds);
+
+                foreach ($allTasks as $io => $each) {
+                    $taskState = $this->getMappedTaskState($each['id']);
                     if (isset($result[$each['employee']])) {
                         $result[$each['employee']]['TOTALTASKS'] ++;
                     } else {
