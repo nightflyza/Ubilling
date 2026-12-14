@@ -18,10 +18,12 @@ if (cfr('ARPDIAG')) {
             }
             //rendering local arp table
             show_window(__('Local ARP table'), $arpDiag->renderArpTable());
+            
         } else {
             //rendering arp issues?
             show_window(__('Diagnosing problems with the ARP'), $arpDiag->renderReport());
         }
+        zb_BillingStats(true);
     } else {
         show_error(__('This module is disabled'));
     }

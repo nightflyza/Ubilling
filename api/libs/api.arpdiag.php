@@ -150,6 +150,7 @@ class ArpDiag {
         if (!empty($rawdata)) {
             $splitdata = explodeRows($rawdata);
             if (!empty($splitdata)) {
+                $splitdata = array_reverse($splitdata);
                 foreach ($splitdata as $eachrow) {
                     if (!empty($eachrow)) {
                         $rowclass = $this->getEventClass($eachrow);

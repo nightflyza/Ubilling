@@ -3109,36 +3109,26 @@ function zb_BillingStats($quiet = true, $modOverride = '') {
 
     $ubillingInstanceStats = $cache->get('UBINSTANCE', $cacheTime);
     if (empty($ubillingInstanceStats)) {
-        //detect total user count
         $usercount_q = "SELECT COUNT(`login`) from `users`";
         $usercount = simple_query($usercount_q);
         $usercount = $usercount['COUNT(`login`)'];
 
-        //detect tariffs count
         $tariffcount_q = "SELECT COUNT(`name`) from `tariffs`";
         $tariffcount = simple_query($tariffcount_q);
         $tariffcount = $tariffcount['COUNT(`name`)'];
 
-        //detect nas count
         $nascount_q = "SELECT COUNT(`id`) from `nas`";
         $nascount = simple_query($nascount_q);
         $nascount = $nascount['COUNT(`id`)'];
+        
+        $switchcount_q = "SELECT COUNT(`id`) from `switches`";
+        $switchcount = simple_query($switchcount_q);
+        $switchcount = $switchcount['COUNT(`id`)'];
+        
+        $admcount=rcms_scandir(USERS_PATH);
+        $admcount=sizeof($admcount);
 
-        //detect payments count
-        $paycount_q = "SELECT COUNT(`id`) from `payments`";
-        $paycount = simple_query($paycount_q);
-        $paycount = $paycount['COUNT(`id`)'];
-        $paycount = $paycount / 100;
-        $paycount = round($paycount);
-
-        //detect ubilling actions count
-        $eventcount_q = "SELECT COUNT(`id`) from `weblogs`";
-        $eventcount = simple_query($eventcount_q);
-        $eventcount = $eventcount['COUNT(`id`)'];
-        $eventcount = $eventcount / 100;
-        $eventcount = round($eventcount);
-
-        $ubillingInstanceStats = '?u=' . $thisubid . 'x' . $usercount . 'x' . $tariffcount . 'x' . $nascount . 'x' . $paycount . 'x' . $eventcount . 'x' . $ubversion;
+        $ubillingInstanceStats = '?u=' . $thisubid . 'x' . $usercount . 'x' . $tariffcount . 'x' . $nascount . 'x' . $switchcount . 'x' . $admcount . 'x' . $ubversion;
         $cache->set('UBINSTANCE', $ubillingInstanceStats, $cacheTime);
     }
 
