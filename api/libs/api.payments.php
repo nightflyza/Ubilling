@@ -230,7 +230,8 @@ function zb_CashCreateCashType($cashtype) {
     $cashtype = mysql_real_escape_string($cashtype);
     $query = "INSERT INTO `cashtype` (`id` , `cashtype`) VALUES (NULL , '" . $cashtype . "'); ";
     nr_query($query);
-    log_register('CASHTYPE CREATE [' . $cashtype . ']');
+    $newId=simple_get_lastid('cashtype');
+    log_register('CASHTYPE CREATE [' . $newId . '] `' . $cashtype . '`');
 }
 
 /**
