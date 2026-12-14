@@ -179,23 +179,6 @@ if (cfr('TASKMAN')) {
      */
     show_window(__('Manage tasks'), ts_ShowPanel());
 
-    //calendar tasks filter selection
-    if (ubRouting::checkGet('show')) {
-        if (ubRouting::get('show') == 'undone') {
-            $showtasks = ts_JGetUndoneTasks();
-        }
-
-        if (ubRouting::get('show') == 'done') {
-            $showtasks = ts_JGetDoneTasks();
-        }
-
-        if (ubRouting::get('show') == 'all') {
-            $showtasks = ts_JGetAllTasks();
-        }
-    } else {
-        $showtasks = ts_JGetUndoneTasks();
-    }
-
     if (!ubRouting::checkGet('edittask')) {
         if (!ubRouting::checkGet('print')) {
             if (ubRouting::checkGet('show') and (ubRouting::get('show') == 'logs' and cfr('TASKMANNWATCHLOG'))) {
@@ -204,6 +187,22 @@ if (cfr('TASKMAN')) {
                  */
                 show_window(__('View log'), ts_renderLogsListAjax());
             } else {
+                //calendar tasks filter selection - only when calendar is actually rendered
+                if (ubRouting::checkGet('show')) {
+                    if (ubRouting::get('show') == 'undone') {
+                        $showtasks = ts_JGetUndoneTasks();
+                    }
+
+                    if (ubRouting::get('show') == 'done') {
+                        $showtasks = ts_JGetDoneTasks();
+                    }
+
+                    if (ubRouting::get('show') == 'all') {
+                        $showtasks = ts_JGetAllTasks();
+                    }
+                } else {
+                    $showtasks = ts_JGetUndoneTasks();
+                }
 
                 $showExtendedDone = $ubillingConfig->getAlterParam('TASKMAN_SHOW_DONE_EXTENDED');
                 $extendedDoneAlterStyling = $ubillingConfig->getAlterParam('TASKMAN_DONE_EXTENDED_ALTERSTYLING');

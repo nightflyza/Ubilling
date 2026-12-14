@@ -519,9 +519,29 @@ function em_EmployeeGetActive() {
  */
 function em_FlushEmployeeCache() {
     $cache = new UbillingCache();
+    $cache->delete('EMPLOYEE_ALL');
     $cache->delete('EMPLOYEE_ACTIVE');
     $cache->delete('EMPLOYEE_LOGINS');
     $cache->delete('EMPLOYEE_MAP');
+}
+
+/**
+ * Returns array of cached all employees as id=>name
+ *
+ * @return array
+ */
+function em_EmployeeGetAllCached() {
+    $cacheTimeout = 86400;
+    $cacheKey = 'EMPLOYEE_ALL';
+    $cache = new UbillingCache();
+    $result = array();
+    $result = $cache->get($cacheKey, $cacheTimeout);
+    if (empty($result)) {
+        $result = em_EmployeeGetAll();
+        $cache->set($cacheKey, $result, $cacheTimeout);
+    }
+
+    return ($result);
 }
 
 /**

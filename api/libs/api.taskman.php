@@ -111,9 +111,6 @@ function stg_add_new_job($login, $date, $worker_id, $jobtype_id, $job_notes) {
     log_register('JOB ADD W:[' . $worker_id . '] J:[' . $jobtype_id . '] (' . $login . ')');
 }
 
-//
-// New Task management API - old is shitty and exists only for backward compatibility
-//
 
 /**
  * Returns login detected by address
@@ -192,8 +189,8 @@ function ts_JGetUndoneTasks() {
     $depthMonthLimit = ubRouting::filters($depthMonthLimit, 'int');
     $realnameFlag = $ubillingConfig->getAlterParam('TASKMAN_SHOW_REALNAMES', 0);
 
-    //ADcomments init
-    if ($altCfg['ADCOMMENTS_ENABLED']) {
+    //ADcomments init - only when calendar should render comments count
+    if ($altCfg['ADCOMMENTS_ENABLED'] and $ubillingConfig->getAlterParam('TASKMAN_RENDER_ADCOMMENTS_COUNT')) {
         $adcomments = new ADcomments('TASKMAN');
         $adcFlag = true;
     } else {
@@ -370,14 +367,14 @@ function ts_JGetDoneTasks() {
     $depthMonthLimit = $ubillingConfig->getAlterParam('TASKMAN_DEPTH_LIMIT', 0);
     $depthMonthLimit = ubRouting::filters($depthMonthLimit, 'int');
 
-    //ADcomments init
-    if ($altCfg['ADCOMMENTS_ENABLED']) {
+    //ADcomments init - only when calendar should render comments count
+    if ($altCfg['ADCOMMENTS_ENABLED'] and $ubillingConfig->getAlterParam('TASKMAN_RENDER_ADCOMMENTS_COUNT')) {
         $adcomments = new ADcomments('TASKMAN');
         $adcFlag = true;
     } else {
         $adcFlag = false;
     }
-    $allemployee = em_EmployeeGetAll();
+    $allemployee = em_EmployeeGetAllCached();
 
     $curyear = curyear();
     $curmonth = date("m");
@@ -526,8 +523,8 @@ function ts_JGetAllTasks() {
     $realnameFlag = $ubillingConfig->getAlterParam('TASKMAN_SHOW_REALNAMES', 0);
 
 
-    //ADcomments init
-    if ($altCfg['ADCOMMENTS_ENABLED']) {
+    //ADcomments init - only when calendar should render comments count
+    if ($altCfg['ADCOMMENTS_ENABLED'] and $ubillingConfig->getAlterParam('TASKMAN_RENDER_ADCOMMENTS_COUNT')) {
         $adcomments = new ADcomments('TASKMAN');
         $adcFlag = true;
     } else {
@@ -692,6 +689,57 @@ function ts_JGetAllTasks() {
 }
 
 /**
+ * Returns all typical problems notes from storage as plain array
+ *
+ * @return array
+ */
+function ts_TaskProblemsGetAll() {
+    $result = array();
+    $rawNotes = zb_StorageGet('PROBLEMS');
+    if (!empty($rawNotes)) {
+        $result = unserialize(base64_decode($rawNotes));
+        if (empty($result) or !is_array($result)) {
+            $result = array();
+        }
+    } else {
+        $emptyArray = array();
+        $newNotes = serialize($emptyArray);
+        $newNotes = base64_encode($newNotes);
+        zb_StorageSet('PROBLEMS', $newNotes);
+        $result = $emptyArray;
+    }
+    return ($result);
+}
+
+/**
+ * Flushes typical problems related cache keys
+ *
+ * @return void
+ */
+function ts_FlushTaskProblemsCache() {
+    $cache = new UbillingCache();
+    $cache->delete('TASKMAN_PROBLEMS');
+}
+
+/**
+ * Returns cached typical problems notes as plain array
+ *
+ * @return array
+ */
+function ts_TaskProblemsGetAllCached() {
+    $cacheTimeout = 86400;
+    $cacheKey = 'TASKMAN_PROBLEMS';
+    $cache = new UbillingCache();
+    $result = array();
+    $result = $cache->get($cacheKey, $cacheTimeout);
+    if (empty($result)) {
+        $result = ts_TaskProblemsGetAll();
+        $cache->set($cacheKey, $result, $cacheTimeout);
+    }
+    return ($result);
+}
+
+/**
  * Returns typical notes selector for task creation dialogues
  * 
  * @param bool $settings
@@ -701,21 +749,11 @@ function ts_TaskTypicalNotesSelector($settings = true) {
     global $ubillingConfig;
     $noLengthCut = $ubillingConfig->getAlterParam('TASKMAN_NO_TYPICALNOTES_CUT');
 
-    $rawNotes = zb_StorageGet('PROBLEMS');
+    $rawNotes = ts_TaskProblemsGetAllCached();
     if ($settings) {
         $settingsControl = wf_Link("?module=tasksprobcfg", wf_img('skins/settings.png', __('Settings')), false, '');
     } else {
         $settingsControl = '';
-    }
-    if (!empty($rawNotes)) {
-        $rawNotes = base64_decode($rawNotes);
-        $rawNotes = unserialize($rawNotes);
-    } else {
-        $emptyArray = array();
-        $newNotes = serialize($emptyArray);
-        $newNotes = base64_encode($newNotes);
-        zb_StorageSet('PROBLEMS', $newNotes);
-        $rawNotes = $emptyArray;
     }
 
     $typycalNotes = array('' => '-');
@@ -2748,19 +2786,7 @@ function ts_logTaskChange($taskId, $parameter, $oldValue, $newValue, $weblog = f
  * @return string
  */
 function ts_TaskProblemsEditForm() {
-    $rawNotes = zb_StorageGet('PROBLEMS');
-
-    //extract old or create new typical problems array
-    if (!empty($rawNotes)) {
-        $rawNotes = base64_decode($rawNotes);
-        $rawNotes = unserialize($rawNotes);
-    } else {
-        $emptyArray = array();
-        $newNotes = serialize($emptyArray);
-        $newNotes = base64_encode($newNotes);
-        zb_StorageSet('PROBLEMS', $newNotes);
-        $rawNotes = $emptyArray;
-    }
+    $rawNotes = ts_TaskProblemsGetAll();
 
     //adding and deletion subroutines
     if (wf_CheckPost(array('createtypicalnote'))) {
@@ -2769,6 +2795,7 @@ function ts_TaskProblemsEditForm() {
         $newNotes = serialize($rawNotes);
         $newNotes = base64_encode($newNotes);
         zb_StorageSet('PROBLEMS', $newNotes);
+        ts_FlushTaskProblemsCache();
         log_register('TASKMAN ADD TYPICALPROBLEM');
         rcms_redirect("?module=tasksprobcfg");
     }
@@ -2782,6 +2809,7 @@ function ts_TaskProblemsEditForm() {
         $newNotes = serialize($rawNotes);
         $newNotes = base64_encode($newNotes);
         zb_StorageSet('PROBLEMS', $newNotes);
+        ts_FlushTaskProblemsCache();
         log_register('TASKMAN DELETE TYPICALPROBLEM');
         rcms_redirect("?module=tasksprobcfg");
     }
