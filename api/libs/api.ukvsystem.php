@@ -3391,47 +3391,64 @@ class UkvSystem {
     }
 
     /**
-     * returns payments year summ by selected year
-     * 
-     * @param string $year year to show
-     * 
-     * @return string
+     * Returns datetime BETWEEN bounds for year (YYYY), month (YYYY-MM) or day (YYYY-MM-DD) mask
+     *
+     * @param string $dateMask
+     *
+     * @return array
      */
-    protected function paymentsGetYearSumm($year) {
-        $year = vf($year);
-        $query = "SELECT SUM(`summ`) from `ukv_payments` WHERE `date` LIKE '" . $year . "-%' AND `summ` > 0 AND `visible`='1'";
-        $result = simple_query($query);
-        return ($result['SUM(`summ`)']);
+    protected function paymentsGetDateRangeBounds($dateMask) {
+        $result = array('from' => '', 'to' => '');
+        $dateMask = trim($dateMask);
+
+        if (preg_match('/^\d{4}$/', $dateMask)) {
+            $result['from'] = $dateMask . '-01-01 00:00:00';
+            $result['to'] = $dateMask . '-12-31 23:59:59';
+        } else {
+            if (preg_match('/^\d{4}-\d{2}$/', $dateMask)) {
+                $result['from'] = $dateMask . '-01 00:00:00';
+                $result['to'] = date('Y-m-t', strtotime($dateMask . '-01')) . ' 23:59:59';
+            } else {
+                $result['from'] = $dateMask . ' 00:00:00';
+                $result['to'] = $dateMask . ' 23:59:59';
+            }
+        }
+        return ($result);
     }
 
     /**
-     * returns month payments summ by some year and month
-     * 
-     * @param string  $year year to select
-     * @param string $month month to select
-     * 
-     * @return string
+     * Returns year payments stats aggregated by month in a single SQL query
+     *
+     * @param string $year
+     *
+     * @return array
      */
-    protected function paymentsGetMonthSumm($year, $month) {
+    protected function paymentsGetYearStats($year) {
+        $result = array(
+            'year_summ' => 0,
+            'months' => array()
+        );
         $year = vf($year);
-        $query = "SELECT SUM(`summ`) from `ukv_payments` WHERE `date` LIKE '" . $year . "-" . $month . "%' AND `summ` > 0 AND `visible`='1'";
-        $result = simple_query($query);
-        return ($result['SUM(`summ`)']);
-    }
-
-    /**
-     * returns month payments count by some year and month
-     * 
-     * @param $year year to select
-     * @param $month month to select
-     * 
-     * @return string
-     */
-    protected function paymentsGetMonthCount($year, $month) {
-        $year = vf($year);
-        $query = "SELECT COUNT(`id`) from `ukv_payments` WHERE `date` LIKE '" . $year . "-" . $month . "%' AND `summ` > 0 AND `visible`='1'";
-        $result = simple_query($query);
-        return ($result['COUNT(`id`)']);
+        $bounds = $this->paymentsGetDateRangeBounds($year);
+        $query = "SELECT DATE_FORMAT(`date`, '%m') AS `month`, SUM(`summ`) AS `summ`, COUNT(`id`) AS `count` "
+                . "FROM `ukv_payments` "
+                . "WHERE `date` BETWEEN '" . $bounds['from'] . "' AND '" . $bounds['to'] . "' "
+                . "AND `summ` > 0 AND `visible`='1' "
+                . "GROUP BY DATE_FORMAT(`date`, '%m')";
+        $all = simple_queryall($query);
+        if (!empty($all)) {
+            foreach ($all as $io => $each) {
+                $monthKey = $each['month'];
+                $monthSumm = $each['summ'];
+                $monthCount = $each['count'];
+                $result['months'][$monthKey] = array(
+                    'summ' => $monthSumm,
+                    'count' => $monthCount
+                );
+                $result['year_summ'] += $monthSumm;
+            }
+        }
+        return ($result);
     }
 
     /**
@@ -3443,11 +3460,12 @@ class UkvSystem {
      */
     protected function paymentsShowGraph($year) {
         $months = months_array();
-        $year_summ = $this->paymentsGetYearSumm($year);
         $curtime = time();
         $yearPayData = array();
         $cacheTime = 3600; //sec intervall to cache
         $cache = new UbillingCache();
+        $updateCache = false;
+        $result = '';
 
         $cells = wf_TableCell('');
         $cells .= wf_TableCell(__('Month'));
@@ -3500,9 +3518,15 @@ class UkvSystem {
         }
 
         if ($updateCache) {
+            $yearStats = $this->paymentsGetYearStats($year);
+            $year_summ = $yearStats['year_summ'];
             foreach ($months as $eachmonth => $monthname) {
-                $month_summ = $this->paymentsGetMonthSumm($year, $eachmonth);
-                $paycount = $this->paymentsGetMonthCount($year, $eachmonth);
+                $month_summ = 0;
+                $paycount = 0;
+                if (isset($yearStats['months'][$eachmonth])) {
+                    $month_summ = $yearStats['months'][$eachmonth]['summ'];
+                    $paycount = $yearStats['months'][$eachmonth]['count'];
+                }
 
                 $monthArpu = (empty($paycount)) ? 0 : @round($month_summ / $paycount, 2);
 
@@ -3716,8 +3740,8 @@ class UkvSystem {
     }
 
     /**
-     * renders finance report
-     * 
+     * Renders finance report
+     *
      * @return void
      */
     public function reportFinance() {
@@ -3761,18 +3785,21 @@ class UkvSystem {
             if (isset($_POST['showdatepayments'])) {
                 $paydate = mysql_real_escape_string($_POST['showdatepayments']);
                 $paydate = (!empty($paydate)) ? $paydate : curdate();
-                show_window(__('Payments by date') . ' ' . $paydate, $this->paymentsShow("SELECT * from `ukv_payments` WHERE `date` LIKE '" . $paydate . "%' AND `visible`='1' ORDER by `date` DESC;"));
+                $bounds = $this->paymentsGetDateRangeBounds($paydate);
+                show_window(__('Payments by date') . ' ' . $paydate, $this->paymentsShow("SELECT * from `ukv_payments` WHERE `date` BETWEEN '" . $bounds['from'] . "' AND '" . $bounds['to'] . "' AND `visible`='1' ORDER by `date` DESC;"));
             } else {
 
                 // today payments
                 $today = curdate();
-                show_window(__('Today payments'), $this->paymentsShow("SELECT * from `ukv_payments` WHERE `date` LIKE '" . $today . "%' AND `visible`='1' ORDER by `date` DESC;"));
+                $bounds = $this->paymentsGetDateRangeBounds($today);
+                show_window(__('Today payments'), $this->paymentsShow("SELECT * from `ukv_payments` WHERE `date` BETWEEN '" . $bounds['from'] . "' AND '" . $bounds['to'] . "' AND `visible`='1' ORDER by `date` DESC;"));
             }
         } else {
             // show monthly payments
             $paymonth = mysql_real_escape_string($_GET['month']);
+            $bounds = $this->paymentsGetDateRangeBounds($paymonth);
 
-            show_window(__('Month payments'), $this->paymentsShow("SELECT * from `ukv_payments` WHERE `date` LIKE '" . $paymonth . "%'  AND `visible`='1' ORDER by `date` DESC;"));
+            show_window(__('Month payments'), $this->paymentsShow("SELECT * from `ukv_payments` WHERE `date` BETWEEN '" . $bounds['from'] . "' AND '" . $bounds['to'] . "' AND `visible`='1' ORDER by `date` DESC;"));
         }
     }
 
