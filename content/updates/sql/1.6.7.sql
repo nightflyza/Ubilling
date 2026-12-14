@@ -1,0 +1,1 @@
+ALTER TABLE `ukv_payments` ADD INDEX `date_visible` (`date`, `visible`);
