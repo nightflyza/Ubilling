@@ -478,6 +478,7 @@ function web_EditorDateDataForm($fieldnames, $fieldkey, $useraddress, $olddata =
 function web_CashTypeSelector($CashType = '') {
     $allcashtypes = zb_CashGetAlltypes();
     $cashtypes = array();
+    $selector = '';
     if (!empty($allcashtypes)) {
         foreach ($allcashtypes as $io => $each) {
             $cashtypes[$each['id']] = __($each['cashtype']);
@@ -1399,7 +1400,7 @@ function web_RenderSomeArrayAsTable($dataArray, $renderHeaders = false) {
  */
 function web_EditorTableDataFormOneField($fieldname, $fieldkey, $formurl, $olddata) {
     $cells = wf_TableCell(__('ID'));
-    $cells .= wf_TableCell(__($fieldname));
+    $cells .= wf_TableCell(__($fieldname),'90%');
     $cells .= wf_TableCell(__('Actions'));
     $rows = wf_TableRow($cells, 'row1');
 
@@ -1410,7 +1411,7 @@ function web_EditorTableDataFormOneField($fieldname, $fieldkey, $formurl, $oldda
             $actLinks = wf_JSAlert($formurl . '&action=delete&id=' . $value['id'], web_delete_icon(), 'Removing this may lead to irreparable results') . ' ';
             $actLinks .= wf_Link($formurl . '&action=edit&id=' . $value['id'], web_edit_icon(), false);
             $cells .= wf_TableCell($actLinks);
-            $rows .= wf_TableRow($cells, 'row3');
+            $rows .= wf_TableRow($cells, 'row5');
         }
     }
 

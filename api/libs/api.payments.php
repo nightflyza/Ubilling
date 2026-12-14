@@ -146,7 +146,7 @@ function zb_CashAddWithSignup($login, $cash, $operation, $cashtype, $note) {
  * @return array
  */
 function zb_CashGetAlltypes() {
-    $query = "SELECT * from `cashtype`";
+    $query = "SELECT * from `cashtype` ORDER BY `id` ASC;";
     $alltypes = simple_queryall($query);
     return ($alltypes);
 }
@@ -230,7 +230,7 @@ function zb_CashCreateCashType($cashtype) {
     $cashtype = mysql_real_escape_string($cashtype);
     $query = "INSERT INTO `cashtype` (`id` , `cashtype`) VALUES (NULL , '" . $cashtype . "'); ";
     nr_query($query);
-    log_register("CREATE CashType `" . $cashtype . "`");
+    log_register('CASHTYPE CREATE [' . $cashtype . ']');
 }
 
 /**
@@ -239,10 +239,10 @@ function zb_CashCreateCashType($cashtype) {
  * @param int $cashtypeid Existing cashtype ID
  */
 function zb_CashDeleteCashtype($cashtypeid) {
-    $cashtypeid = vf($cashtypeid);
+    $cashtypeid = vf($cashtypeid, 3);
     $query = "DELETE FROM `cashtype` WHERE `id`='" . $cashtypeid . "'";
     nr_query($query);
-    log_register("DELETE CashType " . $cashtypeid);
+    log_register('CASHTYPE DELETE [' . $cashtypeid . ']');
 }
 
 /**

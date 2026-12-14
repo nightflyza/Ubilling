@@ -15,20 +15,20 @@ if (cfr('CASHTYPES')) {
 
         $allCashTypes = zb_CashGetAllCashTypes();
 
-        $inputs = wf_Selector('setdefaultcashtype', $allCashTypes, __('Current default cashtype for manual input'), $defCashType, true);
+        $inputs = wf_Selector('setdefaultcashtype', $allCashTypes, __('Current default cashtype for manual input'), $defCashType, false).' ';
         $inputs .= wf_Submit(__('Set as default cash type'));
         $result = wf_Form('', 'POST', $inputs, 'glamour');
         return ($result);
     }
 
-    if (isset($_GET['action'])) {
+    if (ubRouting::checkGet('action')) {
         // delete cash type
-        if ($_GET['action'] == 'delete') {
-            $cashtypeid = vf($_GET['id'], 3);
+        if (ubRouting::get('action') == 'delete') {
+            $cashtypeid = ubRouting::get('id', 'int');
             //check for default cash type
             if ($cashtypeid != 1) {
                 zb_CashDeleteCashtype($cashtypeid);
-                rcms_redirect("?module=cashtypes");
+                ubRouting::nav('?module=cashtypes');
             } else {
                 show_error(__('You know, we really would like to let you perform this action, but our conscience does not allow us to do'));
             }
@@ -36,12 +36,12 @@ if (cfr('CASHTYPES')) {
 
         //cash type editing and form here
         if (ubRouting::get('action') == 'edit') {
-            $cashtypeid = vf($_GET['id'], 3);
+            $cashtypeid = ubRouting::get('id', 'int');
 
-            if (wf_CheckPost(array('editcashtype'))) {
-                simple_update_field('cashtype', 'cashtype', $_POST['editcashtype'], "WHERE `id`='" . $cashtypeid . "'");
-                log_register('EDIT CASHTYPE ' . $cashtypeid);
-                rcms_redirect("?module=cashtypes");
+            if (ubRouting::checkPost('editcashtype')) {
+                simple_update_field('cashtype', 'cashtype', ubRouting::post('editcashtype'), "WHERE `id`='" . $cashtypeid . "'");
+                log_register('CASHTYPE EDIT [' . $cashtypeid . ']');
+                ubRouting::nav('?module=cashtypes');
             }
 
             $cashtypename = zb_CashGetTypeName($cashtypeid);
@@ -55,21 +55,21 @@ if (cfr('CASHTYPES')) {
     }
 
     //creating new cash type
-    if (isset($_POST['newcashtype'])) {
-        $newcashtype = mysql_real_escape_string($_POST['newcashtype']);
+    if (ubRouting::checkPost('newcashtype', false)) {
+        $newcashtype = ubRouting::post('newcashtype', 'mres');
         if (!empty($newcashtype)) {
             zb_CashCreateCashType($newcashtype);
-            rcms_redirect("?module=cashtypes");
+            ubRouting::nav('?module=cashtypes');
         } else {
             show_error(__('No all of required fields is filled'));
         }
     }
 
     //setting default cashtype
-    if (wf_CheckPost(array('setdefaultcashtype'))) {
-        zb_StorageSet('DEF_CT', $_POST['setdefaultcashtype']);
-        log_register("CASHTYPE SET DEFAULT [" . $_POST['setdefaultcashtype'] . "]");
-        rcms_redirect("?module=cashtypes");
+    if (ubRouting::checkPost('setdefaultcashtype')) {
+        zb_StorageSet('DEF_CT', ubRouting::post('setdefaultcashtype'));
+        log_register('CASHTYPE SET DEFAULT [' . ubRouting::post('setdefaultcashtype', 'int') . ']');
+        ubRouting::nav('?module=cashtypes');
     }
 
 
@@ -90,4 +90,3 @@ if (cfr('CASHTYPES')) {
 } else {
     show_error(__('You cant control this module'));
 }
-?>

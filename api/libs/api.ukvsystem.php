@@ -99,7 +99,7 @@ class UkvSystem {
     /**
      * UbillingConfig object placeholder
      *
-     * @var null
+     * @var object
      */
     protected $ubConfig = null;
 
