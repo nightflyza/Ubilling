@@ -3674,3 +3674,18 @@ $lang['def']['World'] = 'Мир';
 $lang['def']['For the last day'] = 'За последние сутки';
 $lang['def']['Query execution time'] = 'Время выполнения запроса';
 $lang['def']['Same day'] = 'Того же дня';
+
+//dbinfo performance
+$lang['def']['Performance'] = 'Производительность';
+$lang['def']['Buffer pool'] = 'Буферный пул';
+$lang['def']['Buffer pool hit ratio'] = 'Hit ratio буферного пула';
+$lang['def']['Key cache hit ratio'] = 'Hit ratio key cache';
+$lang['def']['Temporary tables on disk'] = 'Временные таблицы на диске';
+$lang['def']['Table lock waits'] = 'Ожидания блокировок таблиц';
+$lang['def']['Max used connections'] = 'Максимум использованных соединений';
+$lang['def']['Connections'] = 'Соединения';
+$lang['def']['Locks'] = 'Блокировки';
+$lang['def']['Storage engines'] = 'Движки таблиц';
+$lang['def']['Shared'] = 'Общее';
+$lang['def']['Data size'] = 'Размер данных';
+$lang['def']['Index size'] = 'Размер индексов';

@@ -6,7 +6,7 @@ if (cfr('ROOT')) {
     //ajax data loaders
     //database check
     if (ubRouting::checkGet($dbInfo::ROUTE_CHECK)) {
-        die($dbInfo->renderCheck());
+        die(wf_tag('table', false, 'sortable', 'width="100%" border="0"') . $dbInfo->renderCheck() . wf_tag('table', true));
     }
     //database fix
     if (ubRouting::checkGet($dbInfo::ROUTE_REPAIR)) {
@@ -14,7 +14,11 @@ if (cfr('ROOT')) {
     }
     //database stats
     if (ubRouting::checkGet($dbInfo::ROUTE_STATS)) {
-        die($dbInfo->renderStats());
+        die(wf_tag('table', false, 'sortable', 'width="100%" border="0"') . $dbInfo->renderStats() . wf_tag('table', true));
+    }
+    //database performance
+    if (ubRouting::checkGet($dbInfo::ROUTE_PERF)) {
+        die($dbInfo->renderPerformance());
     }
 
     show_window(__('MySQL database info'), $dbInfo->render());

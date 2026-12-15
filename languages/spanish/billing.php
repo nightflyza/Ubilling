@@ -3169,4 +3169,17 @@ $lang['def']['Uplink'] = 'Аплинк';
 $lang['def']['Hataraku Maou-sama!'] = 'Tareas estadísticas por administrador';
 $lang['def']['Graphs URL'] = 'URL de ancho de banda';
 $lang['def']['Query execution time'] = 'Tiempo de ejecución de la consulta';
+$lang['def']['Performance'] = 'Rendimiento';
+$lang['def']['Buffer pool'] = 'Buffer pool';
+$lang['def']['Buffer pool hit ratio'] = 'Hit ratio del buffer pool';
+$lang['def']['Key cache hit ratio'] = 'Hit ratio del key cache';
+$lang['def']['Temporary tables on disk'] = 'Tablas temporales en disco';
+$lang['def']['Table lock waits'] = 'Esperas de bloqueo de tablas';
+$lang['def']['Max used connections'] = 'Máximo de conexiones usadas';
+$lang['def']['Connections'] = 'Conexiones';
+$lang['def']['Locks'] = 'Bloqueos';
+$lang['def']['Storage engines'] = 'Motores de almacenamiento';
+$lang['def']['Shared'] = 'Compartido';
+$lang['def']['Data size'] = 'Tamaño de datos';
+$lang['def']['Index size'] = 'Tamaño de índices';
 
