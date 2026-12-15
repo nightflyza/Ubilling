@@ -14,48 +14,6 @@ if (cfr('SYSLOAD')) {
 
     zb_BillingStats(false);
 
-    //ajax data loaders
-    //database check
-    if (ubRouting::checkGet('ajaxdbcheck')) {
-        die(zb_DBCheckRender());
-    }
-    //database fix
-    if (ubRouting::checkGet('dbrepairtable')) {
-        die(zb_DBRepairTable(ubRouting::get('dbrepairtable')));
-    }
-    //database stats
-    if (ubRouting::checkGet('ajaxdbstats')) {
-        die(zb_DBStatsRender());
-    }
-    // Cache keys info
-    if (ubRouting::checkGet('ajaxcacheinfo')) {
-        die(zb_ListCacheInform());
-    }
-    // Cache keys and data info
-    if (ubRouting::checkGet('ajaxcachedata')) {
-        die(zb_ListCacheInform('data'));
-    }
-    //cache key data preview 
-    if (ubRouting::checkGet('datacachekeyview')) {
-        die(zb_CacheInformKeyView(ubRouting::get('datacachekeyview')));
-    }
-    // Clear cache
-    if (ubRouting::checkGet('ajaxcacheclear')) {
-        die(zb_ListCacheInform('clear'));
-    }
-    //memcached stats
-    if (ubRouting::checkGet('ajaxmemcachedstats')) {
-        die(web_MemCachedRenderStats());
-    }
-    //redis stats
-    if (ubRouting::checkGet('ajaxredisstats')) {
-        die(web_RedisRenderStats());
-    }
-    //cache key destroy
-    if (ubRouting::checkGet('deletecachekey')) {
-        die(zb_CacheKeyDestroy(ubRouting::get('deletecachekey')));
-    }
-
     $globconf = $ubillingConfig->getBilling();
     $alterconf = $ubillingConfig->getAlter();
     $monit_url = '';
@@ -79,8 +37,9 @@ if (cfr('SYSLOAD')) {
 
 
     //database info
-    $dbInfoCode = zb_DBStatsRenderContainer();
-    $sysInfoData .= wf_modal(wf_img('skins/icon_restoredb.png') . ' ' . __('MySQL database info'), __('MySQL database info'), $dbInfoCode, 'ubButton', 1020, 570);
+    if (cfr('ROOT')) {
+        $sysInfoData .= wf_Link(DbInfo::URL_ME, wf_img('skins/icon_restoredb.png') . ' ' . __('MySQL database info'), false, 'ubButton') . ' ';
+    }
 
     //loaded modules info
     $loadedModulesCode = zb_ListLoadedModules();
@@ -98,9 +57,10 @@ if (cfr('SYSLOAD')) {
     }
 
     //Cache
-    if ($cache_info == 'files' or $cache_info = 'memcached') {
-        $cacheInfo = zb_ListCacheInformRenderContainer();
-        $sysInfoData .= wf_modalAuto(wf_img('skins/icon_cache.png') . ' ' . __('Cache'), __('Cache information'), $cacheInfo, 'ubButton') . ' ';
+    if (cfr('ROOT')) {
+        if ($cache_info == 'files' or $cache_info = 'memcached') {
+            $sysInfoData .= wf_Link(CacheInfo::URL_ME, wf_img('skins/icon_cache.png') . ' ' . __('Cache'), false, 'ubButton') . ' ';
+        }
     }
 
     //process monitor

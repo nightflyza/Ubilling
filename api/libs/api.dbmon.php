@@ -91,7 +91,7 @@ class DBmon {
      */
     public function renderControls() {
         $result = '';
-        $result .= wf_BackLink('?module=report_sysload') . ' ';
+        $result .= wf_BackLink(DbInfo::URL_ME) . ' ';
         if ($this->fullModifier) {
             $result .= wf_Link(self::URL_ME, wf_img('skins/icon_restoredb.png') . ' ' . __('Current database processes'), false, 'ubButton');
         } else {
