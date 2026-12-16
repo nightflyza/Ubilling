@@ -146,6 +146,13 @@ class MultiGen {
     protected $nasAttributes = array();
 
     /**
+     * Attribute templates grouped by NAS ID and keyed by attribute ID.
+     *
+     * @var array
+     */
+    protected $attributesByNas = array();
+
+    /**
      * Contains multigen NAS options like usernames types etc as nasid=>options
      *
      * @var array
@@ -962,6 +969,7 @@ class MultiGen {
         if (!empty($all)) {
             foreach ($all as $io => $each) {
                 $this->nasAttributes[$each['id']] = $each;
+                $this->attributesByNas[$each['nasid']][$each['id']] = $each;
             }
         }
     }
@@ -1287,12 +1295,8 @@ class MultiGen {
      */
     protected function getNasAttributes($nasId) {
         $result = array();
-        if (!empty($this->nasAttributes)) {
-            foreach ($this->nasAttributes as $io => $each) {
-                if ($each['nasid'] == $nasId) {
-                    $result[$io] = $each;
-                }
-            }
+        if (isset($this->attributesByNas[$nasId])) {
+            $result = $this->attributesByNas[$nasId];
         }
         return ($result);
     }
@@ -2381,21 +2385,21 @@ class MultiGen {
     protected function getObsoleteNasAttributes() {
         $result = array();
         $managedAttributes = array();
-        $configuredAttributes = array();
         foreach ($this->nasAttributes as $eachAttribute) {
-            $scenario = $eachAttribute['scenario'];
-            $attribute = $eachAttribute['attribute'];
-            $managedAttributes[$scenario][$attribute] = true;
-            $configuredAttributes[$eachAttribute['nasid']][$scenario][$attribute] = true;
+            $managedAttributes[$eachAttribute['scenario']][$eachAttribute['attribute']] = true;
         }
 
-        foreach ($configuredAttributes as $nasId => $nasScenarios) {
-            foreach ($managedAttributes as $scenario => $attributes) {
-                $configured = isset($nasScenarios[$scenario]) ? $nasScenarios[$scenario] : array();
-                $obsolete = array_diff_key($attributes, $configured);
-                if (!empty($obsolete)) {
-                    $result[$nasId][$scenario] = $obsolete;
+        foreach ($this->attributesByNas as $nasId => $nasAttributes) {
+            $obsolete = $managedAttributes;
+            foreach ($nasAttributes as $eachAttribute) {
+                $scenario = $eachAttribute['scenario'];
+                unset($obsolete[$scenario][$eachAttribute['attribute']]);
+                if (empty($obsolete[$scenario])) {
+                    unset($obsolete[$scenario]);
                 }
+            }
+            if (!empty($obsolete)) {
+                $result[$nasId] = $obsolete;
             }
         }
         return ($result);
