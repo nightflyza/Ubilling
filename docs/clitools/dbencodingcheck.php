@@ -109,10 +109,7 @@ function needsEncodingFix($currentCollation, $targetEncoding) {
 }
 
 function checkTableEncoding($mysqli, $table, $targetEncoding, $targetEngine) {
-    $ignoredTables = array(
-        'cardbank',
-        'nethosts'
-    );
+    $ignoredTables = array();
 
     $engineQueries = array();
     $encodingQueries = array();

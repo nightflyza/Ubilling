@@ -670,6 +670,7 @@ class DbInfo {
         if (cfr('ROOT')) {
             $result .= wf_Link(DBmon::URL_ME, wf_img('skins/icon_time_small.png') . ' ' . __('Database monitor'), false, 'ubButton') . ' ';
             $result .= wf_AjaxLink(self::URL_ME . '&' . self::ROUTE_PERF . '=true', wf_img('skins/icon_speed.gif') . ' ' . __('Performance'), 'dbscontainer', false, 'ubButton');
+            $result .= wf_Link(DbConvert::URL_ME, wf_img('skins/icon_restoredb.png') . ' ' . __('Database conversion'), false, 'ubButton') . ' ';
             if (SQL_DEBUG) {
                 $backUrl = '';
                 if (!empty($_SERVER['REQUEST_URI'])) {

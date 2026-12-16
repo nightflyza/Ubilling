@@ -3183,4 +3183,14 @@ $lang['def']['Shared'] = 'Compartido';
 $lang['def']['Data size'] = 'Tamaño de datos';
 $lang['def']['Index size'] = 'Tamaño de índices';
 $lang['def']['Unsolicited advice'] = 'Consejos no solicitados';
+$lang['def']['Database conversion'] = 'Conversión de BD';
+$lang['def']['Encoding'] = 'Codificación';
+$lang['def']['Generate conversion dump'] = 'Generar volcado de conversión';
+$lang['def']['Select target engine and encoding, then generate conversion dump'] = 'Seleccione el motor y la codificación de destino, luego genere el volcado de conversión';
+$lang['def']['Database is already in the selected format'] = 'La base de datos ya está en el formato seleccionado';
+$lang['def']['Conversion dump saved'] = 'Volcado de conversión guardado';
+$lang['def']['Failed to save conversion dump'] = 'No se pudo guardar el volcado de conversión';
+$lang['def']['Tables requiring conversion'] = 'Tablas que requieren conversión';
+$lang['def']['All conversion queries'] = 'Todas las consultas de conversión';
+$lang['def']['Existing conversion dump'] = 'Volcado de conversión existente';
 
