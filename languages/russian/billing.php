@@ -3689,3 +3689,4 @@ $lang['def']['Storage engines'] = 'Движки таблиц';
 $lang['def']['Shared'] = 'Общее';
 $lang['def']['Data size'] = 'Размер данных';
 $lang['def']['Index size'] = 'Размер индексов';
+$lang['def']['Unsolicited advice'] = 'Непрошеные советы';

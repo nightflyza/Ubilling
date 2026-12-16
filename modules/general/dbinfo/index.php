@@ -14,7 +14,7 @@ if (cfr('ROOT')) {
     }
     //database stats
     if (ubRouting::checkGet($dbInfo::ROUTE_STATS)) {
-        die(wf_tag('table', false, 'sortable', 'width="100%" border="0"') . $dbInfo->renderStats() . wf_tag('table', true));
+        die($dbInfo->renderStatsTab());
     }
     //database performance
     if (ubRouting::checkGet($dbInfo::ROUTE_PERF)) {

@@ -3182,4 +3182,5 @@ $lang['def']['Storage engines'] = 'Motores de almacenamiento';
 $lang['def']['Shared'] = 'Compartido';
 $lang['def']['Data size'] = 'Tamaño de datos';
 $lang['def']['Index size'] = 'Tamaño de índices';
+$lang['def']['Unsolicited advice'] = 'Consejos no solicitados';
 

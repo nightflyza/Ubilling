@@ -3726,3 +3726,4 @@ $lang['def']['Storage engines'] = 'Рушії таблиць';
 $lang['def']['Shared'] = 'Загальне';
 $lang['def']['Data size'] = 'Розмір даних';
 $lang['def']['Index size'] = 'Розмір індексів';
+$lang['def']['Unsolicited advice'] = 'Непрохані поради';

@@ -458,32 +458,33 @@ class DbInfo {
         $status = $this->statusRowsToMap($statusRaw);
         $variables = $this->statusRowsToMap($variablesRaw);
 
-        // Summary hints
+        // Summary hints for modal
+        $hints = '';
         if (isset($status['Uptime']) and ($status['Uptime'] > 0) and isset($status['Questions'])) {
             $qps = round($status['Questions'] / $status['Uptime'], 2);
-            $result .= $this->messages->getStyledMessage('QPS: ' . $qps . ' (' . __('Uptime') . ': ' . $status['Uptime'] . 's)', 'info');
+            $hints .= $this->messages->getStyledMessage('QPS: ' . $qps . ' (' . __('Uptime') . ': ' . $status['Uptime'] . 's)', 'info');
         }
 
         if (isset($status['Innodb_buffer_pool_read_requests']) and isset($status['Innodb_buffer_pool_reads']) and ($status['Innodb_buffer_pool_read_requests'] > 0)) {
             $innodbHit = round((1 - ($status['Innodb_buffer_pool_reads'] / $status['Innodb_buffer_pool_read_requests'])) * 100, 2);
-            $result .= $this->messages->getStyledMessage(__('Buffer pool hit ratio') . ': ' . $innodbHit . '%', $this->getHitRatioStyle($innodbHit));
+            $hints .= $this->messages->getStyledMessage(__('Buffer pool hit ratio') . ': ' . $innodbHit . '%', $this->getHitRatioStyle($innodbHit));
         }
 
         if (isset($status['Key_read_requests']) and isset($status['Key_reads']) and ($status['Key_read_requests'] > 0)) {
             $myisamHit = round((1 - ($status['Key_reads'] / $status['Key_read_requests'])) * 100, 2);
-            $result .= $this->messages->getStyledMessage(__('Key cache hit ratio') . ': ' . $myisamHit . '%', $this->getHitRatioStyle($myisamHit));
+            $hints .= $this->messages->getStyledMessage(__('Key cache hit ratio') . ': ' . $myisamHit . '%', $this->getHitRatioStyle($myisamHit));
         }
 
         if (isset($status['Created_tmp_tables']) and isset($status['Created_tmp_disk_tables']) and ($status['Created_tmp_tables'] > 0)) {
             $tmpDisk = zb_PercentValue($status['Created_tmp_tables'], $status['Created_tmp_disk_tables']);
-            $result .= $this->messages->getStyledMessage(__('Temporary tables on disk') . ': ' . $tmpDisk . '%', $this->getLowRatioStyle($tmpDisk, 10, 25));
+            $hints .= $this->messages->getStyledMessage(__('Temporary tables on disk') . ': ' . $tmpDisk . '%', $this->getLowRatioStyle($tmpDisk, 10, 25));
         }
 
         if (isset($status['Table_locks_immediate']) and isset($status['Table_locks_waited'])) {
             $lockTotal = $status['Table_locks_immediate'] + $status['Table_locks_waited'];
             if ($lockTotal > 0) {
                 $lockWait = zb_PercentValue($lockTotal, $status['Table_locks_waited']);
-                $result .= $this->messages->getStyledMessage(__('Table lock waits') . ': ' . $lockWait . '%', $this->getLowRatioStyle($lockWait, 1, 5));
+                $hints .= $this->messages->getStyledMessage(__('Table lock waits') . ': ' . $lockWait . '%', $this->getLowRatioStyle($lockWait, 1, 5));
             }
         }
 
@@ -494,36 +495,51 @@ class DbInfo {
             } else {
                 $connStyle = 'info';
             }
-            $result .= $this->messages->getStyledMessage(__('Max used connections') . ': ' . $status['Max_used_connections'] . ' / ' . $variables['max_connections'] . ' (' . $connUsage . '%)', $connStyle);
+            $hints .= $this->messages->getStyledMessage(__('Max used connections') . ': ' . $status['Max_used_connections'] . ' / ' . $variables['max_connections'] . ' (' . $connUsage . '%)', $connStyle);
         }
 
         if (isset($status['Innodb_deadlocks']) and ($status['Innodb_deadlocks'] > 0)) {
-            $result .= $this->messages->getStyledMessage('Innodb_deadlocks: ' . $status['Innodb_deadlocks'], 'warning');
+            $hints .= $this->messages->getStyledMessage('Innodb_deadlocks: ' . $status['Innodb_deadlocks'], 'warning');
         }
         if (isset($status['Innodb_buffer_pool_wait_free']) and ($status['Innodb_buffer_pool_wait_free'] > 0)) {
-            $result .= $this->messages->getStyledMessage('Innodb_buffer_pool_wait_free: ' . $status['Innodb_buffer_pool_wait_free'], 'warning');
+            $hints .= $this->messages->getStyledMessage('Innodb_buffer_pool_wait_free: ' . $status['Innodb_buffer_pool_wait_free'], 'warning');
         }
         if (isset($status['Innodb_log_waits']) and ($status['Innodb_log_waits'] > 0)) {
-            $result .= $this->messages->getStyledMessage('Innodb_log_waits: ' . $status['Innodb_log_waits'], 'warning');
+            $hints .= $this->messages->getStyledMessage('Innodb_log_waits: ' . $status['Innodb_log_waits'], 'warning');
         }
         if (isset($status['Select_full_join']) and ($status['Select_full_join'] > 0)) {
-            $result .= $this->messages->getStyledMessage('Select_full_join: ' . $status['Select_full_join'], 'warning');
+            $hints .= $this->messages->getStyledMessage('Select_full_join: ' . $status['Select_full_join'], 'warning');
         }
         if (isset($status['Sort_merge_passes']) and ($status['Sort_merge_passes'] > 0)) {
-            $result .= $this->messages->getStyledMessage('Sort_merge_passes: ' . $status['Sort_merge_passes'], 'warning');
+            $hints .= $this->messages->getStyledMessage('Sort_merge_passes: ' . $status['Sort_merge_passes'], 'warning');
         }
         if (isset($status['Open_tables']) and isset($variables['table_open_cache']) and ($variables['table_open_cache'] > 0)) {
             $tableCacheUsage = zb_PercentValue($variables['table_open_cache'], $status['Open_tables']);
             if ($tableCacheUsage >= 95) {
-                $result .= $this->messages->getStyledMessage('Open_tables: ' . $status['Open_tables'] . ' / table_open_cache: ' . $variables['table_open_cache'] . ' (' . $tableCacheUsage . '%)', 'warning');
+                $hints .= $this->messages->getStyledMessage('Open_tables: ' . $status['Open_tables'] . ' / table_open_cache: ' . $variables['table_open_cache'] . ' (' . $tableCacheUsage . '%)', 'warning');
             }
         }
         if (isset($status['Open_files']) and isset($variables['open_files_limit']) and ($variables['open_files_limit'] > 0)) {
             $filesUsage = zb_PercentValue($variables['open_files_limit'], $status['Open_files']);
             if ($filesUsage >= 80) {
-                $result .= $this->messages->getStyledMessage('Open_files: ' . $status['Open_files'] . ' / open_files_limit: ' . $variables['open_files_limit'] . ' (' . $filesUsage . '%)', 'warning');
+                $hints .= $this->messages->getStyledMessage('Open_files: ' . $status['Open_files'] . ' / open_files_limit: ' . $variables['open_files_limit'] . ' (' . $filesUsage . '%)', 'warning');
             }
         }
+
+        $innodbStatusBody = '';
+        
+        if (!empty($engineStatus) and isset($engineStatus['Status'])) {
+            $innodbStatusBody .= wf_tag('pre', false, '', 'style="max-height:480px; overflow:auto; white-space:pre-wrap;"') . htmlspecialchars($engineStatus['Status']) . wf_tag('pre', true);
+        } else {
+            $innodbStatusBody .= $this->messages->getStyledMessage(__('Nothing to show'), 'warning');
+        }
+
+        $result .= wf_delimiter(0);
+        if (!empty($hints)) {
+            $result .= wf_modal(wf_img('skins/admannouncements.png') . ' ' . __('Unsolicited advice'), __('Unsolicited advice'), $hints, 'ubButton', '800', '600') . ' ';
+        }
+        $result .= wf_modalAuto(wf_img('skins/log_icon_small.png') . ' ' . 'InnoDB ' . __('Status'), 'InnoDB ' . __('Status'), $innodbStatusBody, 'ubButton');
+        $result .= wf_tag('br');
 
         $result .= wf_tag('h3') . __('Storage engines') . wf_tag('h3', true);
         $result .= $this->renderEngineSummary();
@@ -624,13 +640,19 @@ class DbInfo {
         $result .= wf_tag('h3') . __('Configuration') . wf_tag('h3', true);
         $result .= $this->renderParamValueTable($this->pickStatusKeys($variables, $configKeys), $byteKeys);
 
-        $result .= wf_tag('h3') . 'InnoDB ' . __('Status') . wf_tag('h3', true);
-        if (!empty($engineStatus) and isset($engineStatus['Status'])) {
-            $result .= wf_tag('pre', false, '', 'style="max-height:480px; overflow:auto; white-space:pre-wrap;"') . htmlspecialchars($engineStatus['Status']) . wf_tag('pre', true);
-        } else {
-            $result .= $this->messages->getStyledMessage(__('Nothing to show'), 'warning');
-        }
+        return ($result);
+    }
 
+    /**
+     * Renders Database stats tab content with PHP driver info
+     * 
+     * @return string
+     */
+    public function renderStatsTab() {
+        global $ubillingDatabaseDriver;
+        $result = '';
+        $result .= $this->messages->getStyledMessage(__('Using MySQL PHP extension') . ': ' . $ubillingDatabaseDriver, 'info');
+        $result .= wf_tag('table', false, 'sortable', 'width="100%" border="0"') . $this->renderStats() . wf_tag('table', true);
         return ($result);
     }
 
@@ -640,7 +662,6 @@ class DbInfo {
      * @return string
      */
     public function render() {
-        global $ubillingDatabaseDriver;
         $result = '';
         $result .= $this->renderControls() . ' ';
         $result .= wf_AjaxLoader();
@@ -658,12 +679,9 @@ class DbInfo {
             }
         }
 
-        $result .= $this->messages->getStyledMessage(__('Using MySQL PHP extension') . ': ' . $ubillingDatabaseDriver, 'info');
         $result .= wf_tag('br');
         $result .= wf_AjaxContainer('dbrepaircontainer');
-        $result .= wf_tag('div', false, '', 'id="dbscontainer"');
-        $result .= wf_tag('table', false, 'sortable', 'width="100%" border="0"') . $this->renderStats() . wf_tag('table', true);
-        $result .= wf_tag('div', true);
+        $result .= wf_tag('div', false, '', 'id="dbscontainer"') . $this->renderStatsTab() . wf_tag('div', true);
         return ($result);
     }
 
