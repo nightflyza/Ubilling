@@ -1721,6 +1721,8 @@ class MultiGen {
      * @return void
      */
     protected function deleteScenarioAttribute($scenario, $userLogin, $userName, $attribute) {
+        $userName = mysql_real_escape_string($userName);
+        $attribute = mysql_real_escape_string($attribute);
         $query = "DELETE FROM `" . self::SCENARIO_PREFIX . $scenario . "` WHERE `username`='" . $userName . "' AND `attribute`='" . $attribute . "';";
         nr_query($query);
         $this->logEvent($userLogin . ' AS ' . $userName . ' SCENARIO ' . $scenario . ' DELETE ' . $attribute, 1);
@@ -2351,6 +2353,105 @@ class MultiGen {
     }
 
     /**
+     * Finds attributes managed by other NAS templates but missing on this NAS.
+     *
+     * @return array
+     */
+    protected function getObsoleteNasAttributes() {
+        $result = array();
+        $managedAttributes = array();
+        $configuredAttributes = array();
+        foreach ($this->nasAttributes as $eachAttribute) {
+            $scenario = $eachAttribute['scenario'];
+            $attribute = $eachAttribute['attribute'];
+            $managedAttributes[$scenario][$attribute] = true;
+            $configuredAttributes[$eachAttribute['nasid']][$scenario][$attribute] = true;
+        }
+
+        foreach ($configuredAttributes as $nasId => $nasScenarios) {
+            foreach ($managedAttributes as $scenario => $attributes) {
+                $configured = isset($nasScenarios[$scenario]) ? $nasScenarios[$scenario] : array();
+                $obsolete = array_diff_key($attributes, $configured);
+                if (!empty($obsolete)) {
+                    $result[$nasId][$scenario] = $obsolete;
+                }
+            }
+        }
+        return ($result);
+    }
+
+    /**
+     * Collect all NAS assignments sharing a RADIUS username, including other logins.
+     * Keep a single NAS id for the common case.
+     *
+     * @return array
+     */
+    protected function getRadiusUserNameNases() {
+        $result = array();
+        foreach ($this->allUserData as $userData) {
+            $userLogin = $userData['login'];
+            if (empty($this->userNases[$userLogin])) {
+                continue;
+            }
+
+            foreach ($this->userNases[$userLogin] as $nasId) {
+                if (empty($this->nasOptions[$nasId]['usernametype'])) {
+                    continue;
+                }
+                $userName = $this->getLoginUsername($userLogin, $userData, $this->nasOptions[$nasId]['usernametype']);
+                if (!empty($userName)) {
+                    if (!isset($result[$userName])) {
+                        $result[$userName] = $nasId;
+                    } else {
+                        $result[$userName] = (array) $result[$userName];
+                        $result[$userName][] = $nasId;
+                    }
+                }
+            }
+        }
+        return ($result);
+    }
+
+    /**
+     * Remove attributes missing from every NAS serving this RADIUS username.
+     *
+     * @param string $userLogin
+     * @param string $userName
+     * @param array $nasIds
+     * @param array $obsoleteAttributes
+     *
+     * @return void
+     */
+    protected function removeObsoleteUserAttributes($userLogin, $userName, $nasIds, $obsoleteAttributes) {
+        $firstNasId = array_shift($nasIds);
+        if (empty($obsoleteAttributes[$firstNasId])) {
+            return;
+        }
+
+        foreach ($obsoleteAttributes[$firstNasId] as $scenario => $attributes) {
+            if (empty($this->currentAttributes[$scenario][$userName])) {
+                continue;
+            }
+
+            $obsolete = array_intersect_key($this->currentAttributes[$scenario][$userName], $attributes);
+            foreach ($nasIds as $nasId) {
+                if (empty($obsoleteAttributes[$nasId][$scenario])) {
+                    continue 2;
+                }
+                $obsolete = array_intersect_key($obsolete, $obsoleteAttributes[$nasId][$scenario]);
+            }
+
+            foreach ($obsolete as $attribute => $attributeData) {
+                $this->flushBuriedUser($firstNasId, $scenario, $userLogin, $userName, $attribute);
+                // Preserve the marker for a new user state.
+                if ($this->userStates[$userLogin]['changed'] != 3) {
+                    $this->userStates[$userLogin]['changed'] = -2;
+                }
+            }
+        }
+    }
+
+    /**
      * Performs generation of user attributes if their NAS requires it.
      * 
      * @return void
@@ -2361,6 +2462,8 @@ class MultiGen {
         $this->loadHugeRegenData();
         $this->writePerformanceTimers('dataloaded');
         if (!empty($this->allUserData)) {
+            $obsoleteAttributes = $this->getObsoleteNasAttributes();
+            $userNameNases = empty($obsoleteAttributes) ? array() : $this->getRadiusUserNameNases();
             //starting regeneration transaction if required
             if ($this->inno) {
                 nr_query("START TRANSACTION;");
@@ -2392,6 +2495,10 @@ class MultiGen {
                             //yeah, this is possible in some unusual cases with QinQ or something like that
                             if (!empty($userName)) {
                                 if (!empty($nasOptions)) {
+                                    if (isset($userNameNases[$userName])) {
+                                        $this->removeObsoleteUserAttributes($userLogin, $userName, (array) $userNameNases[$userName], $obsoleteAttributes);
+                                        unset($userNameNases[$userName]);
+                                    }
                                     $nasAttributes = $this->getNasAttributes($eachNasId);
                                     $onlyActive = $nasOptions['onlyactive'];
 
