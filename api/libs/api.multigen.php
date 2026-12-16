@@ -1743,11 +1743,6 @@ class MultiGen {
     protected function deleteScenarioAttribute($scenario, $userLogin, $userName, $attribute) {
         $userNameValue = "'" . mysql_real_escape_string($userName) . "'";
         $attributeValue = "'" . mysql_real_escape_string($attribute) . "'";
-        if ($this->removeObsoleteAttributes) {
-            // Match the exact keys used in currentAttributes even on case-insensitive databases.
-            $userNameValue = "CAST(" . $userNameValue . " AS BINARY)";
-            $attributeValue = "CAST(" . $attributeValue . " AS BINARY)";
-        }
         $query = "DELETE FROM `" . self::SCENARIO_PREFIX . $scenario . "` WHERE `username`=" . $userNameValue . " AND `attribute`=" . $attributeValue . ";";
         nr_query($query);
         $this->logEvent($userLogin . ' AS ' . $userName . ' SCENARIO ' . $scenario . ' DELETE ' . $attribute, 1);
