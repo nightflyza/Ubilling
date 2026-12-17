@@ -25,6 +25,13 @@ class DevConsole {
     protected $cmirrFlag = false;
 
     /**
+     * Verbose debug file logging enabled flag
+     *
+     * @var bool
+     */
+    protected $verboseDebugFlag = false;
+
+    /**
      * CodeMirror editor default style
      *
      * @var string
@@ -50,6 +57,7 @@ class DevConsole {
     const OPTION_KEEP = 'DEVCON_SQL_KEEP';
     const OPTION_DEBUG = 'DEVCON_VERBOSE_DEBUG';
     const OPTION_CM = 'DEVCON_CM';
+    const VERBOSE_LOG_PATH = 'content/documents/devconsole.log';
 
     const ROUTE_PHP_CON = 'devconsole';
     const ROUTE_OP_RUN = 'runscript';
@@ -97,7 +105,36 @@ class DevConsole {
         if (isset($this->altCfg[self::OPTION_CM])) {
             if ($this->altCfg[self::OPTION_CM]) {
                 $this->cmirrFlag = true;
-            } 
+            }
+        }
+
+        if (isset($this->altCfg[self::OPTION_DEBUG])) {
+            if ($this->altCfg[self::OPTION_DEBUG]) {
+                $this->verboseDebugFlag = true;
+            }
+        }
+    }
+
+    /**
+     * Appends full SQL query or PHP code dump into verbose debug log if enabled
+     *
+     * @param string $payload
+     *
+     * @return void
+     */
+    public function logVerboseDebug($payload) {
+        if ($this->verboseDebugFlag) {
+            $remoteIp = '';
+            if (isset($_SERVER['REMOTE_ADDR'])) {
+                $remoteIp = $_SERVER['REMOTE_ADDR'];
+            }
+
+            $logData = curdatetime() . ' admin: ' . whoami() . ' ip: ' . $remoteIp . PHP_EOL;
+            $logData .= '```' . PHP_EOL;
+            $logData .= $payload . PHP_EOL;
+            $logData .= '```' . PHP_EOL;
+            $logData .= '============' . PHP_EOL;
+            file_put_contents(self::VERBOSE_LOG_PATH, $logData, FILE_APPEND);
         }
     }
 
@@ -305,6 +342,7 @@ class DevConsole {
             if (!empty($newquery)) {
                 $stripquery = substr($newquery, 0, 70) . '..';
                 log_register('SQLCONSOLE ' . $stripquery);
+                $this->logVerboseDebug($newquery);
                 ob_start();
 
                 $queryStartTime = microtime(true);
@@ -335,7 +373,7 @@ class DevConsole {
                     $sqlDebugData = ob_get_contents();
                     ob_end_clean();
                     log_register('SQLCONSOLE QUERYDONE');
-                    if ($this->altCfg[self::OPTION_DEBUG]) {
+                    if ($this->verboseDebugFlag) {
                         show_window(__('Console debug data'), $sqlDebugData);
                     }
                 }
@@ -428,7 +466,7 @@ class DevConsole {
      * @return void
      */
     public function showDebugData($debugData) {
-        if ($this->altCfg[self::OPTION_DEBUG]) {
+        if ($this->verboseDebugFlag) {
             show_window(__('Console debug data'), wf_tag('pre') . $debugData . wf_tag('pre', true));
         }
     }

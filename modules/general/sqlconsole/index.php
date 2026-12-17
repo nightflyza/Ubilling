@@ -87,6 +87,7 @@ if (cfr('SQLCONSOLE')) {
             //executing it
             $stripcode = substr($phpcode, 0, 70) . '..';
             log_register('DEVCONSOLE ' . $stripcode);
+            $devCon->logVerboseDebug($phpcode);
             ob_start();
             try {
                 eval($phpcode);
