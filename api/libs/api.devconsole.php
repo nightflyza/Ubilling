@@ -129,7 +129,7 @@ class DevConsole {
                 $remoteIp = $_SERVER['REMOTE_ADDR'];
             }
 
-            $logData = curdatetime() . ' admin: ' . whoami() . ' ip: ' . $remoteIp . PHP_EOL;
+            $logData = curdatetime() . ' ADMIN: ' . whoami() . ' IP: ' . $remoteIp . PHP_EOL;
             $logData .= '```' . PHP_EOL;
             $logData .= $payload . PHP_EOL;
             $logData .= '```' . PHP_EOL;
