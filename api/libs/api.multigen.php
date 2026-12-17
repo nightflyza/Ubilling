@@ -2401,78 +2401,24 @@ class MultiGen {
     }
 
     /**
-     * Groups NAS IDs by RADIUS username across all subscriber logins.
-     * Users with the same username type share the NAS list for their network.
-     *
-     * @return array
-     */
-    protected function getRadiusUserNameNases() {
-        $result = array();
-        $networkNasGroups = array();
-        foreach ($this->networkNases as $networkId => $nasIds) {
-            foreach ($nasIds as $nasId) {
-                if (!empty($this->nasOptions[$nasId]['usernametype'])) {
-                    $userNameType = $this->nasOptions[$nasId]['usernametype'];
-                    $networkNasGroups[$networkId][$userNameType][$nasId] = $nasId;
-                }
-            }
-        }
-
-        foreach ($this->allUserData as $userData) {
-            if (!isset($this->nethostsNetworks[$userData['ip']])) {
-                continue;
-            }
-            $networkId = $this->nethostsNetworks[$userData['ip']];
-            if (empty($networkNasGroups[$networkId])) {
-                continue;
-            }
-
-            foreach ($networkNasGroups[$networkId] as $userNameType => $nasIds) {
-                $userName = $this->getLoginUsername($userData['login'], $userData, $userNameType);
-                if (!empty($userName)) {
-                    if (isset($result[$userName])) {
-                        $result[$userName] += $nasIds;
-                    } else {
-                        $result[$userName] = $nasIds;
-                    }
-                }
-            }
-        }
-        return ($result);
-    }
-
-    /**
-     * Removes attributes that no NAS serving this RADIUS username requires.
+     * Removes attributes defined in other templates but missing from the current NAS.
      *
      * @param string $userLogin
      * @param string $userName
-     * @param array $nasIds
+     * @param int $nasId
      * @param array $obsoleteAttributes
      *
      * @return void
      */
-    protected function removeObsoleteUserAttributes($userLogin, $userName, $nasIds, $obsoleteAttributes) {
-        $firstNasId = array_shift($nasIds);
-        if (empty($obsoleteAttributes[$firstNasId])) {
-            return;
-        }
-
-        foreach ($obsoleteAttributes[$firstNasId] as $scenario => $attributes) {
+    protected function removeObsoleteUserAttributes($userLogin, $userName, $nasId, $obsoleteAttributes) {
+        foreach ($obsoleteAttributes as $scenario => $attributes) {
             if (empty($this->currentAttributes[$scenario][$userName])) {
                 continue;
             }
 
             $obsolete = array_intersect_key($this->currentAttributes[$scenario][$userName], $attributes);
-            foreach ($nasIds as $nasId) {
-                if (empty($obsoleteAttributes[$nasId][$scenario])) {
-                    $obsolete = array();
-                    break;
-                }
-                $obsolete = array_intersect_key($obsolete, $obsoleteAttributes[$nasId][$scenario]);
-            }
-
             foreach ($obsolete as $attribute => $attributeData) {
-                $this->flushBuriedUser($firstNasId, $scenario, $userLogin, $userName, $attribute);
+                $this->flushBuriedUser($nasId, $scenario, $userLogin, $userName, $attribute);
                 // Preserve the marker for a new user state.
                 if ($this->userStates[$userLogin]['changed'] != 3) {
                     $this->userStates[$userLogin]['changed'] = -2;
@@ -2492,12 +2438,9 @@ class MultiGen {
         $this->loadHugeRegenData();
         $this->writePerformanceTimers('dataloaded');
         if (!empty($this->allUserData)) {
-            $userNameNases = array();
+            $obsoleteAttributes = array();
             if ($this->removeObsoleteAttributes) {
                 $obsoleteAttributes = $this->getObsoleteNasAttributes();
-                if (!empty($obsoleteAttributes)) {
-                    $userNameNases = $this->getRadiusUserNameNases();
-                }
             }
 
             //starting regeneration transaction if required
@@ -2531,9 +2474,8 @@ class MultiGen {
                             //yeah, this is possible in some unusual cases with QinQ or something like that
                             if (!empty($userName)) {
                                 if (!empty($nasOptions)) {
-                                    if (isset($userNameNases[$userName])) {
-                                        $this->removeObsoleteUserAttributes($userLogin, $userName, $userNameNases[$userName], $obsoleteAttributes);
-                                        unset($userNameNases[$userName]);
+                                    if (isset($obsoleteAttributes[$eachNasId])) {
+                                        $this->removeObsoleteUserAttributes($userLogin, $userName, $eachNasId, $obsoleteAttributes[$eachNasId]);
                                     }
                                     $nasAttributes = $this->getNasAttributes($eachNasId);
                                     $onlyActive = $nasOptions['onlyactive'];
