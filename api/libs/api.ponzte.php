@@ -114,6 +114,13 @@ class PonZte {
     protected $intIndex = array();
 
     /**
+     * Shelf numbers by slot from the legacy ZTE card table
+     *
+     * @var array
+     */
+    protected $cardShelves = array();
+
+    /**
      * Contains FDB
      * 
      * @var array
@@ -320,15 +327,44 @@ class PonZte {
     }
 
     /**
-     * Epon mac indexes preprocessing
-     * 
-     * @return array
+     * Normalizes EPON MAC addresses and removes empty registration slots.
+     *
+     * @return void
      */
     protected function macIndexEponProcessing() {
-        foreach ($this->macIndex as $devIndex => &$eachmac) {
-            $eachmac = str_replace(' ', ':', $eachmac);
-            $eachmac = strtolower($eachmac);
+        foreach ($this->macIndex as $devIndex => $eachMac) {
+            $mac = strtolower(preg_replace('/\s+/', ':', trim($eachMac)));
+            if ($mac == '' or $mac == '00:00:00:00:00:00' or $mac == 'ff:ff:ff:ff:ff:ff') {
+                unset($this->macIndex[$devIndex]);
+            } else {
+                $this->macIndex[$devIndex] = $mac;
+            }
         }
+    }
+
+    /**
+     * An ONU moved to a different port may still have its old registration.
+     * Only resolve duplicate MACs with exactly one measured signal.
+     *
+     * @return array
+     */
+    protected function resolveEponMacs() {
+        $result = array();
+        $counts = array_count_values($this->macIndex);
+        $measured = array();
+        foreach ($this->macIndex as $index => $mac) {
+            if ($counts[$mac] == 1) {
+                $result[$index] = $mac;
+            } elseif (isset($this->sigIndex[$index]) and is_numeric($this->sigIndex[$index])) {
+                $measured[$mac][] = $index;
+            }
+        }
+        foreach ($measured as $mac => $indexes) {
+            if (count($indexes) == 1) {
+                $result[$indexes[0]] = $mac;
+            }
+        }
+        return ($result);
     }
 
     /**
@@ -356,6 +392,34 @@ class PonZte {
             return (0x10000000 | (($index & 65535) << 8));
         }
         return ($index);
+    }
+
+    /**
+     * Reads rack.shelf.slot when a legacy PON index omits the shelf.
+     * A slot present in multiple chassis is not enough to identify a port.
+     *
+     * @return void
+     */
+    protected function loadCardShelves() {
+        if (empty($this->currentSnmpTemplate['misc']['ALLCARDS'])) {
+            return;
+        }
+        $oid = rtrim($this->currentSnmpTemplate['misc']['ALLCARDS'], '.');
+        if (strpos($oid, '3902.1015.2.1.1.3.1.4') === false) {
+            return;
+        }
+        $pattern = '/^\.?' . preg_quote(ltrim($oid, '.'), '/') . '\.(\d+)\.(\d+)\.(\d+)\s*=\s*(?:STRING:\s*)?"?[A-Z0-9_-]+"?$/iD';
+        $locations = array();
+        foreach ($this->snmpwalk($oid) as $eachRow) {
+            if (preg_match($pattern, trim($eachRow), $match)) {
+                $locations[$match[3]][$match[1] . '.' . $match[2]] = (int) $match[2];
+            }
+        }
+        foreach ($locations as $slot => $shelves) {
+            if (count($shelves) == 1) {
+                $this->cardShelves[$slot] = reset($shelves);
+            }
+        }
     }
 
     /**
@@ -404,6 +468,7 @@ class PonZte {
      */
     protected function loadInterfaceNames($onus) {
         $this->intIndex = array();
+        $this->cardShelves = array();
         if (empty($onus)) {
             return;
         }
@@ -429,9 +494,10 @@ class PonZte {
                 }
             }
             if ($complete) {
-                break;
+                return;
             }
         }
+        $this->loadCardShelves();
     }
 
     /**
@@ -487,6 +553,9 @@ class PonZte {
                 $shelf = ($index >> 24) & 15;
                 $slot = ($index >> 16) & 255;
                 $port = ($index >> 8) & 255;
+                if (!$shelf and isset($this->cardShelves[$slot])) {
+                    $shelf = $this->cardShelves[$slot];
+                }
             } else {
                 // ifIndex (3902.1082): type, rack, shelf, slot, port
                 $shelf = ($index >> 16) & 255;
@@ -577,7 +646,8 @@ class PonZte {
                     $wideSlot = ($high >> 4) & 255;
                     $oltIndex = 0x10000000 | ($wideSlot << 16) | ($port << 8);
                     $device = isset($this->currentSnmpTemplate['define']['DEVICE']) ? $this->currentSnmpTemplate['define']['DEVICE'] : '';
-                    if ($device == 'ZTE 300' or isset($this->snIndex[$oltIndex . '.' . $onu]) or isset($this->intIndex[$oltIndex])) {
+                    if ($device == 'ZTE 300' or isset($this->snIndex[$oltIndex . '.' . $onu])
+                        or isset($this->intIndex[$oltIndex]) or isset($this->cardShelves[$wideSlot])) {
                         $slot = $wideSlot;
                         $shelf = 0;
                     }
@@ -597,6 +667,8 @@ class PonZte {
             $path = $this->intIndex[$portIndex];
         } elseif ($namesOnly) {
             return (false);
+        } elseif (!$shelf and isset($this->cardShelves[$slot])) {
+            $path = $this->cardShelves[$slot] . '/' . $slot . '/' . $port;
         } elseif ($type == 3 and !$shelf and $this->ponType == 'EPON') {
             // Preserve the two-part port names used by the old EPON collector.
             $path = $slot . '/' . $port;
@@ -660,6 +732,7 @@ class PonZte {
      * @return void
      */
     protected function macIndexCalc() {
+        $this->macIndex = array();
         $macIndexRaw = $this->macIndexRawCalc();
         if (!empty($macIndexRaw)) {
             foreach ($macIndexRaw as $rawIo => $rawEach) {
@@ -710,7 +783,10 @@ class PonZte {
                                 }
                             }
                         }
-                        $sigIndexTmp[$trueIndex] = $naturalSig;
+                        // A walk on a missing EPON instance may return another port's subtree.
+                        if ($this->ponType != 'EPON' or (string) $ioIndex === $trueIndex) {
+                            $sigIndexTmp[$trueIndex] = $naturalSig;
+                        }
                     }
                 }
             }
@@ -888,8 +964,13 @@ class PonZte {
                 // zxAnMacFwdVlanMacEntry: VLAN, ifIndex, subIfIndex, status, MAC
                 $index = $this->fdbOnuIndex($parts[1], $parts[2]);
                 $vlan = $parts[0];
-                $mac = trim(str_replace('Hex-STRING:', '', $line[1]));
-                $mac = strtolower(preg_replace('/\s+/', ':', $mac));
+                if (count($parts) == 10) {
+                    // Printable MACs can be returned as STRING instead of Hex-STRING.
+                    $mac = $this->macPartParse($parts);
+                } else {
+                    $mac = trim(str_replace('Hex-STRING:', '', $line[1]));
+                    $mac = strtolower(preg_replace('/\s+/', ':', $mac));
+                }
             } elseif ($portFirst and count($parts) == 9) {
                 // zxAnMacFwdEntry: the template already includes dynamic(1).
                 $index = $this->fdbOnuIndex($parts[0], $parts[1]);
@@ -945,8 +1026,10 @@ class PonZte {
         }
         $this->olt->writeInterfaces($interfaces);
 
-        // Existing EPON and C6XX caches use the original SNMP keys.
-        if ($this->ponType == 'EPON' or (isset($this->currentSnmpTemplate['onu_reg']['VERSION']) and $this->currentSnmpTemplate['onu_reg']['VERSION'] == 'C6XX')) {
+        // Preserve all registered EPON indexes even if a MAC has no unique port.
+        if ($this->ponType == 'EPON') {
+            $this->olt->writeOnuCache($this->macIndex);
+        } elseif (isset($this->currentSnmpTemplate['onu_reg']['VERSION']) and $this->currentSnmpTemplate['onu_reg']['VERSION'] == 'C6XX') {
             $this->olt->writeOnuCache($onus);
         } else {
             $this->olt->writeOnuCache($byInterface);
@@ -959,24 +1042,19 @@ class PonZte {
     }
 
     /**
-     * Performs signal preprocessing for sig/mac index arrays and stores it into cache for ZTE OLT
+     * Stores one signal per resolved EPON ONU.
+     *
+     * @param array $onus
      *
      * @return void
      */
-    protected function signalParseEpon() {
+    protected function signalParseEpon($onus) {
         $result = array();
-        if ((!empty($this->sigIndex)) and (!empty($this->macIndex))) {
-            $this->signalIndexProcessing();
-            $realData = array_intersect_key($this->macIndex, $this->sigIndex);
-
-            foreach ($realData as $devId => $io) {
-                $result[$this->macIndex[$devId]] = $this->sigIndex[$devId];
-                $tmpSig = $this->sigIndex[$devId];
-                if ($this->sigIndex[$devId] == 'Offline') {
-                    $tmpSig = -9000;
-                }
-
-                $this->olt->writeSignalHistory($this->macIndex[$devId], $tmpSig);
+        foreach ($onus as $index => $mac) {
+            if (isset($this->sigIndex[$index])) {
+                $signal = $this->sigIndex[$index];
+                $result[$mac] = $signal;
+                $this->olt->writeSignalHistory($mac, ($signal == 'Offline') ? -9000 : $signal);
             }
         }
         $this->olt->writeSignals($result);
@@ -1230,10 +1308,10 @@ class PonZte {
         $uptimeIndexOid = $this->currentSnmpTemplate['system']['UPTIME'];
         $uptimeRaw = $this->snmp->walk($this->oltFullAddress, $this->oltCommunity, $uptimeIndexOid, PONizer::SNMPCACHE);
         if (!empty($this->oltid) and !empty($uptimeRaw)) {
-            $uptimeRaw = explode(')', $uptimeRaw);
-            $uptimeRaw = $uptimeRaw[1];
-            $uptimeRaw = trim($uptimeRaw);
-            $this->olt->writeUptime($uptimeRaw);
+            $uptimeRaw = explode(')', $uptimeRaw, 2);
+            if (isset($uptimeRaw[1])) {
+                $this->olt->writeUptime(trim($uptimeRaw[1]));
+            }
         }
     }
 
@@ -1262,12 +1340,12 @@ class PonZte {
      */
     public function pollEpon() {
         $this->macIndexCalc();
-        $this->sigIndexCalc($this->macIndex);
-
         $this->macIndexEponProcessing();
-        $this->signalParseEpon();
-
-        $this->pollInterfaces($this->macIndex);
+        $this->sigIndexCalc($this->macIndex);
+        $this->signalIndexProcessing();
+        $onus = $this->resolveEponMacs();
+        $this->signalParseEpon($onus);
+        $this->pollInterfaces($onus);
 
         //getting others system data from OLT
         if (isset($this->currentSnmpTemplate['system'])) {

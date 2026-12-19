@@ -69,9 +69,13 @@ class PonZteCheck extends PonZte {
      * @return void
      */
     public function addRows($section, $option, $values) {
-        $oid = $this->currentSnmpTemplate[$section][$option];
+        $oid = rtrim($this->currentSnmpTemplate[$section][$option], '.');
         foreach ($values as $index => $value) {
-            $this->rows[$oid][] = $oid . '.' . $index . ' = ' . $value;
+            $key = $oid;
+            if ($option == 'SIGINDEX' and $this->currentSnmpTemplate['signal']['POLLTYPE'] == 'default') {
+                $key .= '.' . $index;
+            }
+            $this->rows[$key][] = $oid . '.' . $index . ' = ' . $value;
         }
     }
 
@@ -194,6 +198,47 @@ $check->pollEpon();
 checkPonZte(array('00:11:22:33:44:55' => 'epon-onu_17/8:64', 'aa:bb:cc:dd:ee:ff' => 'epon-onu_0/17/16:65'), $check->cache('writeInterfaces'));
 checkPonZte(array('aa:bb:cc:dd:ee:ff' => array(1 => array('mac' => '00:01:02:03:04:05', 'vlan' => '200'))), $check->cache('writeFdb'));
 
+// ETGH and ETTO in the same chassis use different packed indexes.
+// The active registration must win even when the stale one is polled last.
+$check = new PonZteCheck('ZTE_300');
+$check->addRows('misc', 'ALLCARDS', array('1.1.12' => 'STRING: "ETGH"', '1.1.14' => 'STRING: "ETTO"',
+    '1.1.16' => 'STRING: "ETGH"', '1.1.17' => 'STRING: "ETGH"'));
+$check->addRows('signal', 'MACINDEX', array(
+    '2428698880' => $mac, '2433417728' => $mac, '812777728' => 'Hex-STRING: 02 00 00 00 00 01',
+    '2434728192' => 'Hex-STRING: 02 00 00 00 00 02', '2434728448' => 'Hex-STRING: 00 00 00 00 00 00'
+));
+$check->addRows('signal', 'SIGINDEX', array('2428698880' => 'STRING: "-18.5"', '2433417728' => 'STRING: "N/A"'));
+$signalOid = '.1.3.6.1.4.1.3902.1015.1010.1.1.1.29.1.5.';
+$check->rows[$signalOid . '2434728192'] = array($signalOid . '2428698880 = STRING: "N/A"');
+$check->pollEpon();
+checkPonZte(array(
+    '02:00:00:00:00:01' => 'epon-onu_1/14/3:1',
+    '02:00:00:00:00:02' => 'epon-onu_1/17/16:1',
+    '00:11:22:33:44:55' => 'epon-onu_1/12/4:1'
+), $check->cache('writeInterfaces'));
+checkPonZte(array('00:11:22:33:44:55' => '-18.5'), $check->cache('writeSignals'));
+checkPonZte(4, count($check->cache('writeOnuCache')));
+
+// IF-MIB overrides the card table. Do not pick a shelf when two racks share a slot.
+$check = new PonZteCheck('ZTE_C320_GPON');
+$check->rows[$ifName] = array($ifName . '.268501248 = STRING: "gpon-olt_2/1/1"');
+$check->addRows('misc', 'ALLCARDS', array('1.1.1' => 'STRING: "GTGH"', '1.1.2' => 'STRING: "GTGH"', '2.2.2' => 'STRING: "GTGH"'));
+$check->addRows('signal', 'SNINDEX', array('268501248.1' => $serial, '268566784.1' => 'Hex-STRING: 5A 54 45 47 00 00 00 02'));
+$check->pollGpon();
+checkPonZte(array('ZTEG00000001' => 'gpon-onu_2/1/1:1', 'ZTEG00000002' => 'gpon-onu_0/2/1:1'), $check->cache('writeInterfaces'));
+
+// Do not guess the port for duplicate registrations with no unique signal.
+$check = new PonZteCheck('ZTE_C620_EPON_ONURX');
+$check->addRows('signal', 'MACINDEX', array(
+    '285278465.1' => $mac, '285278466.2' => $mac, '285278465.3' => 'Hex-STRING: 02 00 00 00 00 02',
+    '285278466.4' => 'Hex-STRING: 02 00 00 00 00 02'
+));
+$check->addRows('signal', 'SIGINDEX', array('285278465.1' => 'STRING: "N/A"', '285278466.2' => 'STRING: "N/A"',
+    '285278465.3' => 'STRING: "-20"', '285278466.4' => 'STRING: "-21"'));
+$check->pollEpon();
+checkPonZte(array(), $check->cache('writeInterfaces'));
+checkPonZte(4, count($check->cache('writeOnuCache')));
+
 // A named ONU is already complete. A named OLT requires the packed ONU ID.
 $check = new PonZteCheck('ZTE_320');
 $check->rows[$ifName] = array($ifName . '.50 = STRING: "epon_onu-1/2/4:67"', $ifName . '.285278465 = STRING: "epon_1/1/1"');
@@ -215,6 +260,7 @@ $check->addRows('signal', 'MACINDEX', array('285278724.65' => $mac));
 $check->addRows('misc', 'FDBINDEX', array(
     '101.285278724.272695552.1.0.1.2.3.4.5' => 'Hex-STRING: 00 01 02 03 04 05',
     '102.285278724.272695552.1.0.1.2.3.4.6' => 'Hex-STRING: 00 01 02 03 04 06',
+    '103.285278724.272695552.1.66.67.68.69.70.71' => 'STRING: "BCDEFG"',
     '103.285278724.0' => $mac
 ));
 $check->pollEpon();
@@ -223,7 +269,8 @@ checkPonZte(array('00:11:22:33:44:55' => 'epon-onu_1/2/4:65'), $check->cache('wr
 checkPonZte(array('285278724.65' => '00:11:22:33:44:55'), $check->cache('writeOnuCache'));
 checkPonZte(array('00:11:22:33:44:55' => array(
     1 => array('mac' => '00:01:02:03:04:05', 'vlan' => '101'),
-    2 => array('mac' => '00:01:02:03:04:06', 'vlan' => '102')
+    2 => array('mac' => '00:01:02:03:04:06', 'vlan' => '102'),
+    3 => array('mac' => '42:43:44:45:46:47', 'vlan' => '103')
 )), $check->cache('writeFdb'));
 
 // Check both sides of the old bit boundaries without an IF-MIB response.
