@@ -642,6 +642,109 @@ class PonZteV2 extends PonZte {
     }
 
     /**
+     * Reads an optional EPON column once for the whole OLT. Accept only exact
+     * ONU keys from this poll, including the full ifIndex.onuId on C6xx.
+     *
+     * @param string $section
+     * @param string $option
+     * @param array $onus
+     *
+     * @return array
+     */
+    protected function readEponColumn($section, $option, $onus) {
+        $result = array();
+        if (empty($onus) or empty($this->currentSnmpTemplate[$section][$option])) {
+            return ($result);
+        }
+        $oid = rtrim($this->currentSnmpTemplate[$section][$option], '.');
+        $pattern = '/^\.?' . preg_quote(ltrim($oid, '.'), '/') . '\.(\d+(?:\.\d+)?)\s*=\s*(.+)$/D';
+        foreach ($this->snmpwalk($oid) as $eachRow) {
+            if (!preg_match($pattern, trim($eachRow), $match) or !isset($onus[$match[1]])) {
+                continue;
+            }
+            $index = $match[1];
+            $value = trim(preg_replace('/^(?:INTEGER|Gauge32|Unsigned32|STRING):\s*/i', '', $match[2]), '" ');
+            if ($option == 'LASTDEREGTIME') {
+                if (preg_match('~^(\d{4})[-/](\d\d)[-/](\d\d) ([01]\d|2[0-3]):[0-5]\d:[0-5]\d$~D', $value, $date)
+                    and checkdate($date[2], $date[3], $date[1])) {
+                    $result[$index] = str_replace('/', '-', $value);
+                }
+            } elseif (preg_match('/^(?:[A-Za-z]+\((\d{1,5})\)|(\d{1,5}))$/D', $value, $number)) {
+                $result[$index] = (int) (isset($number[2]) ? $number[2] : $number[1]);
+            }
+        }
+        return ($result);
+    }
+
+    /**
+     * Stores EPON distances in metres. The template must specify the units.
+     * dot3MpcpRoundTripTime uses 16 ns quanta and saturates at 65535.
+     *
+     * @param array $onus
+     *
+     * @return void
+     */
+    protected function pollEponDistances($onus) {
+        $signal = $this->currentSnmpTemplate['signal'];
+        if (empty($signal['DISTANCE']) or empty($signal['DISTUNIT'])) {
+            return;
+        }
+        if ($signal['DISTUNIT'] != 'm' and $signal['DISTUNIT'] != 'tq16') {
+            return;
+        }
+        $distances = array();
+        foreach ($this->readEponColumn('signal', 'DISTANCE', $onus) as $index => $value) {
+            if (!$value or $value >= 65535) {
+                continue;
+            }
+            if ($signal['DISTUNIT'] == 'tq16') {
+                // Approximate one-way length at 200,000,000 m/s in fibre.
+                $value = (int) round($value * 1.6);
+            }
+            $distances[$onus[$index]] = $value;
+        }
+        $this->olt->writeDistances($distances);
+    }
+
+    /**
+     * Reads current registration state separately from the last offline event.
+     * An unavailable optical reading alone does not imply a deregistration.
+     *
+     * @param array $onus
+     *
+     * @return void
+     */
+    protected function pollEponDereg($onus) {
+        foreach ($this->readEponColumn('misc', 'EPONSTATUS', $onus) as $index => $state) {
+            // onuMgmtOnlineStatus: poweroff(1), offline(2), online(3).
+            if (($state == 1 or $state == 2) and (!isset($this->sigIndex[$index]) or !is_numeric($this->sigIndex[$index]))) {
+                $this->sigIndex[$index] = 'Offline';
+            }
+        }
+        if (empty($this->currentSnmpTemplate['misc']['DEREGREASON']) and empty($this->currentSnmpTemplate['misc']['LASTDEREGTIME'])) {
+            return;
+        }
+        // ZTE-AN-EPON-SERVICE-PRIVATE-MIB, zxAnEponOnuLastOfflineReason
+        $labels = array(1 => 'Unknown', 14 => 'ONU bugsell', 21 => 'Wire down', 22 => 'Power off', 23 => 'Timestamp drift');
+        $reasons = $this->readEponColumn('misc', 'DEREGREASON', $onus);
+        $times = $this->readEponColumn('misc', 'LASTDEREGTIME', $onus);
+        $result = array();
+        foreach ($onus as $index => $mac) {
+            $event = '';
+            if (isset($reasons[$index]) and isset($labels[$reasons[$index]])) {
+                $event = $labels[$reasons[$index]];
+            }
+            if (isset($times[$index])) {
+                $event = trim($event . ' ' . $times[$index]);
+            }
+            if ($event != '') {
+                $result[$mac] = $event;
+            }
+        }
+        $this->olt->writeDeregs($result);
+    }
+
+    /**
      * Stores one signal per resolved EPON ONU.
      *
      * @param array $onus
@@ -702,6 +805,8 @@ class PonZteV2 extends PonZte {
         $this->sigIndexCalc($this->macIndex);
         $this->signalIndexProcessing();
         $onus = $this->resolveEponMacs();
+        $this->pollEponDereg($onus);
+        $this->pollEponDistances($onus);
         $this->writeEponSignals($onus);
         $this->pollInterfaces($onus);
 

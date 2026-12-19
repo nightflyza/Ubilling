@@ -416,6 +416,51 @@ $check->interfacesOnly(array('545783808' => 'A', '1216872704' => 'B', '214748364
 checkPonZte(array('A' => 'epon-onu_1/2/1:1', 'B' => 'epon-onu_1/1/1:1', 'C' => 'epon-onu_0/1/1:1',
     'D' => 'epon-onu_0/1/1:1', 'E' => 'epon-onu_0/1/16:1', 'F' => 'epon-onu_0/1/1:1'), $check->cache('writeInterfaces'));
 
+// Replay the optional EPON columns with both key formats and a missing measurement.
+foreach (array('ZTE_300' => '2429550848', 'ZTE_C620_EPON_ONURX' => '285278465.1') as $model => $first) {
+    $body = file_get_contents(__DIR__ . '/../../config/snmptemplates/' . $model);
+    $body = preg_replace('/^;(DISTANCE|DISTUNIT|EPONSTATUS|DEREGREASON|LASTDEREGTIME)=/m', '$1=', $body);
+    $template = parse_ini_string($body, true);
+    $second = ($model == 'ZTE_300') ? '812777728' : '285278465.11';
+    $third = ($model == 'ZTE_300') ? '2434728192' : '285278466.1';
+    $check = new PonZteCheck($template);
+    $check->addRows('signal', 'MACINDEX', array(
+        $first => $mac, $second => 'Hex-STRING: 02 00 00 00 00 02', $third => 'Hex-STRING: 02 00 00 00 00 03'
+    ));
+    $check->addRows('signal', 'SIGINDEX', array($first => 'STRING: "-21"', $second => 'STRING: "N/A"', $third => 'STRING: "N/A"'));
+    $check->addRows('signal', 'DISTANCE', array(
+        $first => 'Gauge32: 1250', $second => 'Unsigned32: 65535', $third => 'INTEGER: 0',
+        $first . '.1' => 'INTEGER: 99', '99999' => 'INTEGER: 1111'
+    ));
+    $check->addRows('misc', 'EPONSTATUS', array($first => 'INTEGER: 3', $second => 'INTEGER: poweroff(1)'));
+    $check->addRows('misc', 'DEREGREASON', array(
+        $second => 'INTEGER: powerOff(22)', $third => 'INTEGER: 21', '99999' => 'INTEGER: 23'
+    ));
+    $check->addRows('misc', 'LASTDEREGTIME', array(
+        $first => 'STRING: "0000-00-00 00:00:00"', $second => 'STRING: "2025/02/28 12:34:56"', $third => 'STRING: "<invalid>"'
+    ));
+    $check->pollEpon();
+    checkPonZte(array('00:11:22:33:44:55' => 2000), $check->cache('writeDistances'));
+    checkPonZte(array('02:00:00:00:00:02' => 'Power off 2025-02-28 12:34:56', '02:00:00:00:00:03' => 'Wire down'), $check->cache('writeDeregs'));
+    checkPonZte(array('00:11:22:33:44:55' => '-21', '02:00:00:00:00:02' => 'Offline',
+        '02:00:00:00:00:03' => 'N/A'), $check->cache('writeSignals'));
+    $walks = array_count_values($check->walks);
+    checkPonZte(1, $walks[$template['signal']['DISTANCE']]);
+    foreach (array('EPONSTATUS', 'DEREGREASON', 'LASTDEREGTIME') as $column) {
+        checkPonZte(1, $walks[$template['misc'][$column]]);
+    }
+
+    // Some private templates supply actual metres. Never convert those as RTT.
+    $template['signal']['DISTUNIT'] = 'm';
+    $check = new PonZteCheck($template);
+    $check->addRows('signal', 'MACINDEX', array($first => $mac, $second => $mac, $third => 'Hex-STRING: 02 00 00 00 00 03'));
+    $check->addRows('signal', 'DISTANCE', array($first => 'INTEGER: 500', $second => 'INTEGER: 600', $third => 'INTEGER: 750'));
+    $check->addRows('misc', 'DEREGREASON', array($first => 'INTEGER: 22', $third => 'No Such Instance currently exists at this OID'));
+    $check->pollEpon();
+    checkPonZte(array('02:00:00:00:00:03' => 750), $check->cache('writeDistances'));
+    checkPonZte(array(), $check->cache('writeDeregs'));
+}
+
 // The ONU number in the second component may exceed 64. Preserve all learned MACs.
 $check = new PonZteCheck('ZTE_C620_EPON');
 $check->rows[$ifName] = array($ifName . '.285278724 = STRING: epon_olt-1/2/4');
