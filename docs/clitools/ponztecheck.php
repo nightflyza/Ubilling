@@ -9,14 +9,52 @@ if (PHP_SAPI != 'cli') {
 
 require_once(__DIR__ . '/../../api/libs/api.compat.php');
 require_once(__DIR__ . '/../../api/libs/api.networking.php');
+require_once(__DIR__ . '/../../api/libs/api.ubconfig.php');
+require_once(__DIR__ . '/../../api/libs/api.oltattractor.php');
 require_once(__DIR__ . '/../../api/libs/api.ponizer.php');
 require_once(__DIR__ . '/../../api/libs/api.ponzte.php');
+require_once(__DIR__ . '/../../api/libs/api.ponztev2.php');
 
 date_default_timezone_set('UTC');
 error_reporting(E_ALL);
 set_error_handler(function ($level, $message, $file, $line) {
     throw new ErrorException($message, 0, $level, $file, $line);
 });
+
+/**
+ * Uses the real alter.ini getter without loading the installation settings.
+ */
+class PonZteCheckConfig extends UbillingConfig {
+
+    /**
+     * @param array $settings
+     */
+    public function __construct($settings) {
+        $this->alterCfg = $settings;
+    }
+}
+
+/**
+ * Checks collector selection without starting an OLT poll.
+ */
+class PonZteCheckMode extends PONizer {
+
+    /**
+     * @param array $settings
+     */
+    public function __construct($settings) {
+        $this->ubConfig = new PonZteCheckConfig($settings);
+    }
+
+    /**
+     * @param array $signal
+     *
+     * @return string|false
+     */
+    public function mode($signal) {
+        return ($this->getZteV2Mode($signal));
+    }
+}
 
 /**
  * Collects OLT cache writes without touching a running installation.
@@ -41,18 +79,21 @@ class PonZteCheckCache {
 /**
  * Supplies numeric SNMP rows to the regular GPON and EPON pollers.
  */
-class PonZteCheck extends PonZte {
+class PonZteCheck extends PonZteV2 {
 
     public $rows = array();
     public $walks = array();
 
     /**
-     * Loads a shipped template without opening database or SNMP connections.
+     * Loads a shipped or custom template without opening database or SNMP connections.
      *
-     * @param string $template
+     * @param string|array $template
      */
     public function __construct($template) {
-        $this->currentSnmpTemplate = parse_ini_file(__DIR__ . '/../../config/snmptemplates/' . $template, true);
+        if (!is_array($template)) {
+            $template = parse_ini_file(__DIR__ . '/../../config/snmptemplates/' . $template, true);
+        }
+        $this->currentSnmpTemplate = $template;
         $this->ponType = $this->currentSnmpTemplate['onu_reg']['TYPE'];
         $this->currentSnmpTemplate['signal'] += array('POLLTYPE' => 'default', 'SIGNALTYPE' => 'OLTRX');
         $this->olt = new PonZteCheckCache();
@@ -134,8 +175,33 @@ function checkPonZte($expected, $actual) {
 
 $serial = 'Hex-STRING: 5A 54 45 47 00 00 00 01';
 $mac = 'Hex-STRING: 00 11 22 33 44 55';
-$ifName = PonZte::OID_IFNAME;
-$ifDescr = PonZte::OID_IFDESCR;
+$ifName = PonZteV2::OID_IFNAME;
+$ifDescr = PonZteV2::OID_IFDESCR;
+
+// Both HAL and pre-HAL templates must opt in. Keep direct PonZte users on legacy.
+$option = 'ZTEPON_ENABLE_NEW_CLASS_VERSION';
+$enabled = new PonZteCheckMode(array($option => '1'));
+$signals = array('ZTE' => array('SIGNALMODE' => 'ZTE'), 'ZTE_GPON' => array('SIGNALMODE' => 'ZTE_GPON'));
+foreach (glob(__DIR__ . '/../../config/snmptemplates/ZTE_*') as $file) {
+    $template = parse_ini_file($file, true);
+    $mode = ($template['onu_reg']['TYPE'] == 'EPON') ? 'ZTE' : 'ZTE_GPON';
+    checkPonZte($mode, $enabled->mode($template['signal']));
+    $signals[] = $template['signal'];
+}
+checkPonZte('ZTE', $enabled->mode($signals['ZTE']));
+checkPonZte('ZTE_GPON', $enabled->mode($signals['ZTE_GPON']));
+foreach (array(array(), array($option => '0'), array($option => 'invalid')) as $settings) {
+    $disabled = new PonZteCheckMode($settings);
+    foreach ($signals as $signal) {
+        checkPonZte(false, $disabled->mode($signal));
+    }
+}
+foreach (array('Huawei-MA-Gpon', 'Huawei-MA58xx-Gpon', 'Eltex-LTP') as $file) {
+    $template = parse_ini_file(__DIR__ . '/../../config/snmptemplates/' . $file, true);
+    checkPonZte(false, $enabled->mode($template['signal']));
+}
+checkPonZte(false, $enabled->mode(array('SIGNALMODE' => 'HUAWEI_GPON')));
+checkPonZte(false, $enabled->mode(array('SIGNALMODE' => 'HAL', 'COLLECTORNAME' => 'PONZteGpon', 'COLLECTORMETHOD' => 'customPoll')));
 
 // IF-MIB is authoritative. Use ifDescr for missing rows only.
 $check = new PonZteCheck('ZTE_C600_GPON');
@@ -171,6 +237,27 @@ $check->interfacesOnly($onus);
 checkPonZte($expected, $check->cache('writeInterfaces'));
 checkPonZte(array($ifName), $check->walks);
 
+// Synthetic Combo PON channels. Resolve physical paths and retain the raw ONU keys.
+$check = new PonZteCheck('ZTE_C600_GPON');
+$check->rows[$ifName] = array(
+    $ifName . '.285278992 = STRING: "gpon_olt-1/3/16"',
+    $ifName . '.1360087041 = STRING: "xgpon_olt-1/5/8"',
+    $ifName . '.285280001 = STRING: "xgs-pon_olt-1/7/1"'
+);
+$check->addRows('signal', 'SNINDEX', array(
+    '1360056321.255' => $serial,
+    '1360087041.1' => 'Hex-STRING: 5A 54 45 47 00 00 00 02',
+    '1360118017.2' => 'Hex-STRING: 5A 54 45 47 00 00 00 03'
+));
+$check->addRows('misc', 'FDBINDEX', array('200.1360056321.285147136.1.0.1.2.3.4.5' => 'Hex-STRING: 00 01 02 03 04 05'));
+$check->pollGpon();
+checkPonZte(array('ZTEG00000001' => 'gpon-onu_1/3/16:255', 'ZTEG00000002' => 'gpon-onu_1/5/8:1',
+    'ZTEG00000003' => 'gpon-onu_1/7/1:2'), $check->cache('writeInterfaces'));
+checkPonZte(array('1360056321.255' => 'ZTEG00000001', '1360087041.1' => 'ZTEG00000002',
+    '1360118017.2' => 'ZTEG00000003'), $check->cache('writeOnuCache'));
+checkPonZte(array('ZTEG00000001' => array(1 => array('mac' => '00:01:02:03:04:05', 'vlan' => '200'))), $check->cache('writeFdb'));
+checkPonZte(false, in_array($ifDescr, $check->walks));
+
 // ZTE-AN-TC-MIB physical and PON channel indexes. No IF-MIB available.
 $check = new PonZteCheck('ZTE_C610_GPON');
 $check->interfacesOnly(array('285278465.2' => 'A', '302190864.128' => 'B', '1362382849.7' => 'C',
@@ -203,8 +290,11 @@ checkPonZte(array(
 ), $check->cache('writeFdb'));
 checkPonZte(false, in_array($ifDescr, $check->walks));
 
-// C320 v2 uses both index spaces on the same OLT.
-$check = new PonZteCheck('ZTE_C320_GPON_v2_ONURX');
+// A private template can use different OIDs for the same two index layouts.
+$template = parse_ini_file(__DIR__ . '/../../config/snmptemplates/ZTE_C320_GPON_v2_ONURX', true);
+$template['signal']['SNINDEX'] = '.1.3.6.1.4.1.99999.1';
+$template['misc']['FDBINDEX'] = '.1.3.6.1.4.1.99999.2';
+$check = new PonZteCheck($template);
 $check->rows[$ifName] = array($ifName . '.285278977 = STRING: "gpon_1/3/1"');
 $check->addRows('signal', 'SNINDEX', array('268632320.5' => $serial));
 $check->addRows('misc', 'FDBINDEX', array('285278977.268763392.201.0.1.2.3.4.6' => 'INTEGER: active(1)'));
@@ -220,8 +310,10 @@ $check->addRows('misc', 'FDBINDEX', array('268501248.268763392.201.0.1.2.3.4.6' 
 $check->pollGpon();
 checkPonZte(array('ZTEG00000002' => array(1 => array('mac' => '00:01:02:03:04:06', 'vlan' => '201'))), $check->cache('writeFdb'));
 
-// With no names, use the known AN layout and ignore an unidentified ifIndex.
-$check = new PonZteCheck('ZTE_C320_GPON_v2_ONURX');
+// Older templates omit both mode keys. Ignore an unidentified ifIndex.
+$template = parse_ini_file(__DIR__ . '/../../config/snmptemplates/ZTE_C320_GPON_v2_ONURX', true);
+unset($template['signal']['ONUINDEXMODE'], $template['misc']['FDBMODE']);
+$check = new PonZteCheck($template);
 $check->addRows('signal', 'SNINDEX', array('268501248.5' => $serial));
 $check->addRows('misc', 'FDBINDEX', array(
     '268501248.268763392.200.0.1.2.3.4.5' => 'INTEGER: active(1)',
