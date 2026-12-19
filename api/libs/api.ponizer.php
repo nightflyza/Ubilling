@@ -806,6 +806,35 @@ class PONizer {
     }
 
     /**
+     * Returns the polling mode for the optional ZTE collector.
+     * Keep other users of PonZte (Huawei, Eltex) and custom HAL methods unchanged.
+     *
+     * @param array $signal
+     *
+     * @return string|false
+     */
+    protected function getZteV2Mode($signal) {
+        if ((string) $this->ubConfig->getAlterParam('ZTEPON_ENABLE_NEW_CLASS_VERSION', 0) !== '1') {
+            return (false);
+        }
+        $mode = $signal['SIGNALMODE'];
+        if ($mode == 'ZTE' or $mode == 'ZTE_GPON') {
+            return ($mode);
+        }
+        if ($mode == 'HAL' and isset($signal['COLLECTORNAME'])) {
+            $name = strtolower($signal['COLLECTORNAME']);
+            $method = isset($signal['COLLECTORMETHOD']) ? strtolower($signal['COLLECTORMETHOD']) : 'collect';
+            if ($name == 'ponzteepon' and ($method == 'collect' or $method == 'pollepon')) {
+                return ('ZTE');
+            }
+            if ($name == 'ponztegpon' and ($method == 'collect' or $method == 'pollgpon')) {
+                return ('ZTE_GPON');
+            }
+        }
+        return (false);
+    }
+
+    /**
      * Performs OLT device polling via PON HAL instance
      *
      * @param int $oltid Existing OLT id to perform polling
@@ -849,7 +878,9 @@ class PONizer {
                                 'TYPE' => 'PON'
                             );
 
-                            switch ($this->snmpTemplates[$oltModelId]['signal']['SIGNALMODE']) {
+                            $zteMode = $this->getZteV2Mode($this->snmpTemplates[$oltModelId]['signal']);
+                            $signalMode = $zteMode ? $zteMode : $this->snmpTemplates[$oltModelId]['signal']['SIGNALMODE'];
+                            switch ($signalMode) {
                                 /**
                                  * Switchable OLT devices polling abstraction layer
                                  */
@@ -900,7 +931,7 @@ class PONizer {
                                  * ZTE-like EPON OLTs polling
                                  */
                                 case 'ZTE':
-                                    $collectorName = 'PonZte';
+                                    $collectorName = $zteMode ? 'PonZteV2' : 'PonZte';
                                     $collectorMethod = 'pollEpon';
                                     $oltParameters['TYPE'] = 'EPON';
 
@@ -909,7 +940,7 @@ class PONizer {
                                  * ZTE GPON OLTs polling
                                  */
                                 case 'ZTE_GPON':
-                                    $collectorName = 'PonZte';
+                                    $collectorName = $zteMode ? 'PonZteV2' : 'PonZte';
                                     $collectorMethod = 'pollGpon';
                                     $oltParameters['TYPE'] = 'GPON';
                                     break;
