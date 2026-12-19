@@ -114,6 +114,13 @@ class PonZte {
     protected $intIndex = array();
 
     /**
+     * Unique physical paths by shelf-zero OLT ID for legacy ONU tables
+     *
+     * @var array
+     */
+    protected $legacyPorts = array();
+
+    /**
      * Shelf numbers by slot from the legacy ZTE card table
      *
      * @var array
@@ -380,18 +387,24 @@ class PonZte {
     }
 
     /**
-     * Maps the first AN rack and shelf to the legacy shelf-zero OLT ID.
-     * Both index spaces can be present on the same C3xx.
+     * Builds a legacy OLT ID from the slot and port in a physical IF-MIB name.
+     * On C3xx the same number can identify different ports in IF-MIB and 3902.1012.
      *
-     * @param int $index
+     * @param string $path
      *
-     * @return int
+     * @return int|false
      */
-    protected function legacyPortIndex($index) {
-        if (($index >> 16) == 0x1101) {
-            return (0x10000000 | (($index & 65535) << 8));
+    protected function legacyPortIndex($path) {
+        if (strpos($path, ':') !== false) {
+            return (false);
         }
-        return ($index);
+        $parts = explode('/', $path);
+        $port = (int) array_pop($parts);
+        $slot = (int) array_pop($parts);
+        if ($slot > 0 and $slot <= 255 and $port > 0 and $port <= 255) {
+            return (0x10000000 | ($slot << 16) | ($port << 8));
+        }
+        return (false);
     }
 
     /**
@@ -431,7 +444,6 @@ class PonZte {
      */
     protected function readInterfaceNames($oid) {
         $prefix = ltrim($oid, '.') . '.';
-        $legacyNames = array();
         $rows = $this->snmpwalk($oid);
         foreach ($rows as $eachRow) {
             $parts = explode('=', $eachRow, 2);
@@ -445,18 +457,21 @@ class PonZte {
             }
             $name = trim(preg_replace('/^STRING:\s*/i', '', trim($parts[1])), '" ');
             $path = $this->parseInterfaceName($name);
-            if ($path !== false) {
-                $this->intIndex[$index] = $path;
-                if (strpos($path, ':') === false) {
-                    $legacyIndex = $this->legacyPortIndex($index);
-                    if ($legacyIndex != $index) {
-                        $legacyNames[$legacyIndex] = $path;
-                    }
-                }
+            if ($path === false) {
+                continue;
+            }
+            $this->intIndex[$index] = $path;
+            $legacyIndex = $this->legacyPortIndex($path);
+            if ($legacyIndex === false) {
+                continue;
+            }
+            if (!isset($this->legacyPorts[$legacyIndex])) {
+                $this->legacyPorts[$legacyIndex] = $path;
+            } elseif ($this->legacyPorts[$legacyIndex] !== $path) {
+                // The ONU key alone cannot distinguish two shelves.
+                $this->legacyPorts[$legacyIndex] = false;
             }
         }
-        // Prefer an exact index over a translated one.
-        $this->intIndex += $legacyNames;
     }
 
     /**
@@ -468,6 +483,7 @@ class PonZte {
      */
     protected function loadInterfaceNames($onus) {
         $this->intIndex = array();
+        $this->legacyPorts = array();
         $this->cardShelves = array();
         if (empty($onus)) {
             return;
@@ -647,7 +663,7 @@ class PonZte {
                     $oltIndex = 0x10000000 | ($wideSlot << 16) | ($port << 8);
                     $device = isset($this->currentSnmpTemplate['define']['DEVICE']) ? $this->currentSnmpTemplate['define']['DEVICE'] : '';
                     if ($device == 'ZTE 300' or isset($this->snIndex[$oltIndex . '.' . $onu])
-                        or isset($this->intIndex[$oltIndex]) or isset($this->cardShelves[$wideSlot])) {
+                        or !empty($this->legacyPorts[$oltIndex]) or isset($this->cardShelves[$wideSlot])) {
                         $slot = $wideSlot;
                         $shelf = 0;
                     }
@@ -663,8 +679,8 @@ class PonZte {
 
         // The legacy GPON serial table and the FDB use different indexes.
         $portIndex = (1 << 28) | ($shelf << 24) | ($slot << 16) | ($port << 8);
-        if (isset($this->intIndex[$portIndex]) and strpos($this->intIndex[$portIndex], ':') === false) {
-            $path = $this->intIndex[$portIndex];
+        if (!empty($this->legacyPorts[$portIndex])) {
+            $path = $this->legacyPorts[$portIndex];
         } elseif ($namesOnly) {
             return (false);
         } elseif (!$shelf and isset($this->cardShelves[$slot])) {
@@ -700,7 +716,11 @@ class PonZte {
         }
 
         // The second component is an ONU ID, never a byte of ifIndex.
-        $path = isset($this->intIndex[$base]) ? $this->intIndex[$base] : false;
+        if ($this->isLegacyGpon()) {
+            $path = isset($this->legacyPorts[$base]) ? $this->legacyPorts[$base] : false;
+        } else {
+            $path = isset($this->intIndex[$base]) ? $this->intIndex[$base] : false;
+        }
         if ($path === false and !$namesOnly) {
             $path = $this->physicalPortDecode((int) $base);
         }
@@ -932,7 +952,19 @@ class PonZte {
         if ($type >= 1 and $type <= 5 and $onu) {
             // C320 v2 can use the AN forwarding table with legacy serial numbers.
             if ($this->isLegacyGpon()) {
-                $portIndex = $this->legacyPortIndex($portIndex);
+                if (isset($this->intIndex[$portIndex])) {
+                    $path = $this->intIndex[$portIndex];
+                    $portIndex = $this->legacyPortIndex($path);
+                    if (empty($this->legacyPorts[$portIndex]) or $this->legacyPorts[$portIndex] !== $path) {
+                        return (false);
+                    }
+                } elseif (($portIndex >> 16) == 0x1101) {
+                    // First AN rack and shelf without IF-MIB.
+                    $portIndex = 0x10000000 | (($portIndex & 65535) << 8);
+                } else {
+                    // An unknown ifIndex may coincide with an unrelated OLT ID.
+                    return (false);
+                }
             }
             return ($portIndex . '.' . $onu);
         }
