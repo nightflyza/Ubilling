@@ -157,6 +157,20 @@ $check->interfacesOnly(array('285278465.1' => 'A', '285278465.2' => 'B', '41.5' 
 checkPonZte(array('A' => 'gpon-onu_1/17/16:1', 'B' => 'gpon-onu_1/17/16:2', 'C' => 'gpon-onu_2/3/4:5'), $check->cache('writeInterfaces'));
 checkPonZte(array($ifName, $ifDescr), $check->walks);
 
+// C610 reports all sixteen GPON ports in slot 3 through ifName only.
+$check = new PonZteCheck('ZTE_C610_GPON');
+$onus = array();
+$expected = array();
+for ($port = 1; $port <= 16; $port++) {
+    $index = 285278976 + $port;
+    $check->rows[$ifName][] = $ifName . '.' . $index . ' = STRING: "gpon_olt-1/3/' . $port . '"';
+    $onus[$index . '.5'] = 'ONU' . $port;
+    $expected['ONU' . $port] = 'gpon-onu_1/3/' . $port . ':5';
+}
+$check->interfacesOnly($onus);
+checkPonZte($expected, $check->cache('writeInterfaces'));
+checkPonZte(array($ifName), $check->walks);
+
 // ZTE-AN-TC-MIB physical and PON channel indexes. No IF-MIB available.
 $check = new PonZteCheck('ZTE_C610_GPON');
 $check->interfacesOnly(array('285278465.2' => 'A', '302190864.128' => 'B', '1362382849.7' => 'C',
@@ -174,6 +188,21 @@ checkPonZte(array('ZTEG00000001' => 'gpon-onu_0/17/16:65'), $check->cache('write
 checkPonZte(array('gpon-onu_0/17/16:65' => 'ZTEG00000001'), $check->cache('writeOnuCache'));
 checkPonZte(array('ZTEG00000001' => array(1 => array('mac' => '00:01:02:03:04:05', 'vlan' => '200'))), $check->cache('writeFdb'));
 
+// C320: 268501248 means 1/2/2 in IF-MIB and 1/1/1 in the serial table.
+// Both ports have ONU 1. Keep both serials and their forwarding entries.
+$check = new PonZteCheck('ZTE_C320_GPON');
+$check->rows[$ifName] = array($ifName . '.268435456 = STRING: "gpon_1/1/1"', $ifName . '.268501248 = STRING: "gpon_1/2/2"');
+$check->addRows('signal', 'SNINDEX', array('268501248.1' => $serial, '268567040.1' => 'Hex-STRING: 5A 54 45 47 00 00 00 02'));
+$check->addRows('misc', 'FDBINDEX', array('1073741824.200.0.1.2.3.4.5' => 'INTEGER: 1', '2685468672.201.0.1.2.3.4.6' => 'INTEGER: 1'));
+$check->pollGpon();
+checkPonZte(array('ZTEG00000001' => 'gpon-onu_1/1/1:1', 'ZTEG00000002' => 'gpon-onu_1/2/2:1'), $check->cache('writeInterfaces'));
+checkPonZte(array('gpon-onu_1/1/1:1' => 'ZTEG00000001', 'gpon-onu_1/2/2:1' => 'ZTEG00000002'), $check->cache('writeOnuCache'));
+checkPonZte(array(
+    'ZTEG00000001' => array(1 => array('mac' => '00:01:02:03:04:05', 'vlan' => '200')),
+    'ZTEG00000002' => array(2 => array('mac' => '00:01:02:03:04:06', 'vlan' => '201'))
+), $check->cache('writeFdb'));
+checkPonZte(false, in_array($ifDescr, $check->walks));
+
 // C320 v2 uses both index spaces on the same OLT.
 $check = new PonZteCheck('ZTE_C320_GPON_v2_ONURX');
 $check->rows[$ifName] = array($ifName . '.285278977 = STRING: "gpon_1/3/1"');
@@ -183,12 +212,54 @@ $check->pollGpon();
 checkPonZte(array('ZTEG00000001' => 'gpon-onu_1/3/1:5'), $check->cache('writeInterfaces'));
 checkPonZte(array('ZTEG00000001' => array(1 => array('mac' => '00:01:02:03:04:06', 'vlan' => '201'))), $check->cache('writeFdb'));
 
+// An AN forwarding entry uses the IF-MIB side of the same numeric collision.
+$check = new PonZteCheck('ZTE_C320_GPON_v2_ONURX');
+$check->rows[$ifDescr] = array($ifDescr . '.268435456 = STRING: "gpon_1/1/1"', $ifDescr . '.268501248 = STRING: "gpon_1/2/2"');
+$check->addRows('signal', 'SNINDEX', array('268501248.5' => $serial, '268567040.5' => 'Hex-STRING: 5A 54 45 47 00 00 00 02'));
+$check->addRows('misc', 'FDBINDEX', array('268501248.268763392.201.0.1.2.3.4.6' => 'INTEGER: active(1)'));
+$check->pollGpon();
+checkPonZte(array('ZTEG00000002' => array(1 => array('mac' => '00:01:02:03:04:06', 'vlan' => '201'))), $check->cache('writeFdb'));
+
+// With no names, use the known AN layout and ignore an unidentified ifIndex.
+$check = new PonZteCheck('ZTE_C320_GPON_v2_ONURX');
+$check->addRows('signal', 'SNINDEX', array('268501248.5' => $serial));
+$check->addRows('misc', 'FDBINDEX', array(
+    '268501248.268763392.200.0.1.2.3.4.5' => 'INTEGER: active(1)',
+    '285278465.268763392.201.0.1.2.3.4.6' => 'INTEGER: active(1)'
+));
+$check->pollGpon();
+checkPonZte(array('ZTEG00000001' => array(1 => array('mac' => '00:01:02:03:04:06', 'vlan' => '201'))), $check->cache('writeFdb'));
+
+// A shelf-zero identifier cannot choose between two equally valid physical paths.
+$check = new PonZteCheck('ZTE_C320_GPON');
+$check->rows[$ifName] = array($ifName . '.268435456 = STRING: "gpon_1/1/1"', $ifName . '.268501248 = STRING: "gpon_2/1/1"');
+$check->interfacesOnly(array('268501248.1' => 'A'));
+checkPonZte(array('A' => 'gpon-onu_0/1/1:1'), $check->cache('writeInterfaces'));
+
 // The full eleven-bit ONU field must not alias ONU 513 to ONU 1.
 $check = new PonZteCheck('ZTE_C620_GPON');
 $check->addRows('signal', 'SNINDEX', array('285278465.1' => $serial, '285278465.513' => 'Hex-STRING: 5A 54 45 47 00 00 00 02'));
 $check->addRows('misc', 'FDBINDEX', array('200.285278465.302055680.1.0.1.2.3.4.5' => 'Hex-STRING: 00 01 02 03 04 05'));
 $check->pollGpon();
 checkPonZte(array('ZTEG00000002' => array(1 => array('mac' => '00:01:02:03:04:05', 'vlan' => '200'))), $check->cache('writeFdb'));
+
+// Packed EPON ONU keys must use the slot and port in the name on both C320 and C300.
+$check = new PonZteCheck('ZTE_320');
+$check->rows[$ifName] = array($ifName . '.268435456 = STRING: "epon_1/1/1"', $ifName . '.268501248 = STRING: "epon_1/2/2"');
+$check->interfacesOnly(array('2416967936' => 'A', '2418082048' => 'B'));
+checkPonZte(array('A' => 'epon-onu_1/1/1:1', 'B' => 'epon-onu_1/2/2:1'), $check->cache('writeInterfaces'));
+checkPonZte(array($ifName), $check->walks);
+
+$check = new PonZteCheck('ZTE_300');
+$check->rows[$ifName] = array(
+    $ifName . '.269025280 = STRING: "epon_1/13/1"',
+    $ifName . '.269091328 = STRING: "epon_1/14/3"',
+    $ifName . '.269287680 = STRING: "epon_1/17/2"',
+    $ifName . '.268828672 = STRING: "gpon_1/8/1"'
+);
+$check->interfacesOnly(array('2429550848' => 'A', '812777728' => 'B', '2433810688' => 'C'));
+checkPonZte(array('A' => 'epon-onu_1/13/1:1', 'B' => 'epon-onu_1/14/3:1', 'C' => 'epon-onu_1/17/2:1'), $check->cache('writeInterfaces'));
+checkPonZte(array($ifName), $check->walks);
 
 // Legacy EPON ports 1..8 must not spill into the next slot.
 $check = new PonZteCheck('ZTE_300');
