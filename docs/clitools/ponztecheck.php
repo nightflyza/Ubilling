@@ -1,0 +1,261 @@
+<?php
+
+/**
+ * Offline ZTE PON collector checks. Run with php docs/clitools/ponztecheck.php
+ */
+if (PHP_SAPI != 'cli') {
+    die();
+}
+
+require_once(__DIR__ . '/../../api/libs/api.compat.php');
+require_once(__DIR__ . '/../../api/libs/api.networking.php');
+require_once(__DIR__ . '/../../api/libs/api.ponizer.php');
+require_once(__DIR__ . '/../../api/libs/api.ponzte.php');
+
+date_default_timezone_set('UTC');
+error_reporting(E_ALL);
+set_error_handler(function ($level, $message, $file, $line) {
+    throw new ErrorException($message, 0, $level, $file, $line);
+});
+
+/**
+ * Collects OLT cache writes without touching a running installation.
+ */
+class PonZteCheckCache {
+
+    public $data = array();
+
+    /**
+     * Records a write by method name.
+     *
+     * @param string $method
+     * @param array $args
+     *
+     * @return void
+     */
+    public function __call($method, $args) {
+        $this->data[$method] = $args[0];
+    }
+}
+
+/**
+ * Supplies numeric SNMP rows to the regular GPON and EPON pollers.
+ */
+class PonZteCheck extends PonZte {
+
+    public $rows = array();
+    public $walks = array();
+
+    /**
+     * Loads a shipped template without opening database or SNMP connections.
+     *
+     * @param string $template
+     */
+    public function __construct($template) {
+        $this->currentSnmpTemplate = parse_ini_file(__DIR__ . '/../../config/snmptemplates/' . $template, true);
+        $this->ponType = $this->currentSnmpTemplate['onu_reg']['TYPE'];
+        $this->currentSnmpTemplate['signal'] += array('POLLTYPE' => 'default', 'SIGNALTYPE' => 'OLTRX');
+        $this->olt = new PonZteCheckCache();
+        $this->snmp = $this;
+    }
+
+    /**
+     * Sets up the SNMP reply for one template column.
+     *
+     * @param string $section
+     * @param string $option
+     * @param array $values
+     *
+     * @return void
+     */
+    public function addRows($section, $option, $values) {
+        $oid = $this->currentSnmpTemplate[$section][$option];
+        foreach ($values as $index => $value) {
+            $this->rows[$oid][] = $oid . '.' . $index . ' = ' . $value;
+        }
+    }
+
+    /**
+     * Returns the simulated response for an OID.
+     *
+     * @param string $address
+     * @param string $community
+     * @param string $oid
+     * @param bool $cache
+     *
+     * @return string
+     */
+    public function walk($address, $community, $oid, $cache) {
+        $this->walks[] = $oid;
+        return (isset($this->rows[$oid]) ? implode("\n", $this->rows[$oid]) : '');
+    }
+
+    /**
+     * Checks the interface resolver without FDB or card settings.
+     *
+     * @param array $onus
+     *
+     * @return void
+     */
+    public function interfacesOnly($onus) {
+        unset($this->currentSnmpTemplate['misc']);
+        $this->pollInterfaces($onus);
+    }
+
+    /**
+     * Reads a simulated cache.
+     *
+     * @param string $method
+     *
+     * @return array
+     */
+    public function cache($method) {
+        return ($this->olt->data[$method]);
+    }
+}
+
+/**
+ * Fails the command on the first unexpected cache entry or SNMP request.
+ *
+ * @param mixed $expected
+ * @param mixed $actual
+ *
+ * @return void
+ */
+function checkPonZte($expected, $actual) {
+    if ($expected !== $actual) {
+        throw new Exception('Expected ' . var_export($expected, true) . ', got ' . var_export($actual, true));
+    }
+}
+
+$serial = 'Hex-STRING: 5A 54 45 47 00 00 00 01';
+$mac = 'Hex-STRING: 00 11 22 33 44 55';
+$ifName = PonZte::OID_IFNAME;
+$ifDescr = PonZte::OID_IFDESCR;
+
+// IF-MIB is authoritative. Use ifDescr for missing rows only.
+$check = new PonZteCheck('ZTE_C600_GPON');
+$check->rows[$ifName] = array(
+    $ifName . '.285278465 = STRING: "gpon_olt-1/17/16"',
+    $ifName . '.42 = STRING: "xgei_1/3/1"',
+    $ifName . '.43 = STRING: "epon-olt_1/3/1"',
+    $ifName . '.44 = STRING: "gpon-onu_1/3/1:1"',
+    $ifName . '.45 = STRING: "vport-1/1/1.1:1"',
+    $ifName . '.46.7 = STRING: "gpon_1/1/1"',
+    'Timeout'
+);
+$check->rows[$ifDescr] = array(
+    $ifDescr . '.285278465 = STRING: gpon-olt_1/1/1',
+    $ifDescr . '.41 = STRING: "GPON-OLT_2/3/4"'
+);
+$check->interfacesOnly(array('285278465.1' => 'A', '285278465.2' => 'B', '41.5' => 'C',
+    '42.1' => 'D', '43.1' => 'E', '44.1' => 'F', '45.2' => 'G', '46.7' => 'H'));
+checkPonZte(array('A' => 'gpon-onu_1/17/16:1', 'B' => 'gpon-onu_1/17/16:2', 'C' => 'gpon-onu_2/3/4:5'), $check->cache('writeInterfaces'));
+checkPonZte(array($ifName, $ifDescr), $check->walks);
+
+// ZTE-AN-TC-MIB physical and PON channel indexes. No IF-MIB available.
+$check = new PonZteCheck('ZTE_C610_GPON');
+$check->interfacesOnly(array('285278465.2' => 'A', '302190864.128' => 'B', '1362382849.7' => 'C',
+    '285278465.' => 'D', '285278465.0' => 'E', '285278465.1.2' => 'F', 'bad' => 'G',
+    '285278464.1' => 'H', '4294967296.1' => 'I', '285278465.805306369' => 'J',
+    '536870912' => 'K', '805830912' => 'L'));
+checkPonZte(array('A' => 'gpon-onu_1/1/1:2', 'B' => 'gpon-onu_3/17/16:128', 'C' => 'gpon-onu_3/17/16:7'), $check->cache('writeInterfaces'));
+
+// Legacy zxGponMgmtPonOltId keeps all eight slot bits.
+$check = new PonZteCheck('ZTE_C320_GPON');
+$check->addRows('signal', 'SNINDEX', array('269553664.65' => $serial));
+$check->addRows('misc', 'FDBINDEX', array('2434744576.200.0.1.2.3.4.5' => 'INTEGER: 1'));
+$check->pollGpon();
+checkPonZte(array('ZTEG00000001' => 'gpon-onu_0/17/16:65'), $check->cache('writeInterfaces'));
+checkPonZte(array('gpon-onu_0/17/16:65' => 'ZTEG00000001'), $check->cache('writeOnuCache'));
+checkPonZte(array('ZTEG00000001' => array(1 => array('mac' => '00:01:02:03:04:05', 'vlan' => '200'))), $check->cache('writeFdb'));
+
+// C320 v2 uses both index spaces on the same OLT.
+$check = new PonZteCheck('ZTE_C320_GPON_v2_ONURX');
+$check->rows[$ifName] = array($ifName . '.285278977 = STRING: "gpon_1/3/1"');
+$check->addRows('signal', 'SNINDEX', array('268632320.5' => $serial));
+$check->addRows('misc', 'FDBINDEX', array('285278977.268763392.201.0.1.2.3.4.6' => 'INTEGER: active(1)'));
+$check->pollGpon();
+checkPonZte(array('ZTEG00000001' => 'gpon-onu_1/3/1:5'), $check->cache('writeInterfaces'));
+checkPonZte(array('ZTEG00000001' => array(1 => array('mac' => '00:01:02:03:04:06', 'vlan' => '201'))), $check->cache('writeFdb'));
+
+// The full eleven-bit ONU field must not alias ONU 513 to ONU 1.
+$check = new PonZteCheck('ZTE_C620_GPON');
+$check->addRows('signal', 'SNINDEX', array('285278465.1' => $serial, '285278465.513' => 'Hex-STRING: 5A 54 45 47 00 00 00 02'));
+$check->addRows('misc', 'FDBINDEX', array('200.285278465.302055680.1.0.1.2.3.4.5' => 'Hex-STRING: 00 01 02 03 04 05'));
+$check->pollGpon();
+checkPonZte(array('ZTEG00000002' => array(1 => array('mac' => '00:01:02:03:04:05', 'vlan' => '200'))), $check->cache('writeFdb'));
+
+// Legacy EPON ports 1..8 must not spill into the next slot.
+$check = new PonZteCheck('ZTE_300');
+$check->addRows('signal', 'MACINDEX', array('814694400' => $mac, '2434744576' => 'Hex-STRING: AA BB CC DD EE FF'));
+$check->addRows('misc', 'FDBINDEX', array('2434744576.200.0.1.2.3.4.5' => 'INTEGER: 1'));
+$check->pollEpon();
+checkPonZte(array('00:11:22:33:44:55' => 'epon-onu_17/8:64', 'aa:bb:cc:dd:ee:ff' => 'epon-onu_0/17/16:65'), $check->cache('writeInterfaces'));
+checkPonZte(array('aa:bb:cc:dd:ee:ff' => array(1 => array('mac' => '00:01:02:03:04:05', 'vlan' => '200'))), $check->cache('writeFdb'));
+
+// A named ONU is already complete. A named OLT requires the packed ONU ID.
+$check = new PonZteCheck('ZTE_320');
+$check->rows[$ifName] = array($ifName . '.50 = STRING: "epon_onu-1/2/4:67"', $ifName . '.285278465 = STRING: "epon_1/1/1"');
+$check->interfacesOnly(array('50' => 'A', '805830912' => 'B'));
+checkPonZte(array('A' => 'epon-onu_1/2/4:67', 'B' => 'epon-onu_1/1/1:1'), $check->cache('writeInterfaces'));
+checkPonZte(array($ifName), $check->walks);
+
+// Earlier MAC indexes have different slot and ONU offsets.
+$check = new PonZteCheck('ZTE_220');
+$check->interfacesOnly(array('545783808' => 'A', '1216872704' => 'B', '2147483648' => 'C',
+    '2416967936' => 'D', '2685337600' => 'E', '3221750016' => 'F', '805830913' => 'G'));
+checkPonZte(array('A' => 'epon-onu_1/2/1:1', 'B' => 'epon-onu_1/1/1:1', 'C' => 'epon-onu_0/1/1:1',
+    'D' => 'epon-onu_0/1/1:1', 'E' => 'epon-onu_0/1/16:1', 'F' => 'epon-onu_0/1/1:1'), $check->cache('writeInterfaces'));
+
+// The ONU number in the second component may exceed 64. Preserve all learned MACs.
+$check = new PonZteCheck('ZTE_C620_EPON');
+$check->rows[$ifName] = array($ifName . '.285278724 = STRING: epon_olt-1/2/4');
+$check->addRows('signal', 'MACINDEX', array('285278724.65' => $mac));
+$check->addRows('misc', 'FDBINDEX', array(
+    '101.285278724.272695552.1.0.1.2.3.4.5' => 'Hex-STRING: 00 01 02 03 04 05',
+    '102.285278724.272695552.1.0.1.2.3.4.6' => 'Hex-STRING: 00 01 02 03 04 06',
+    '103.285278724.0' => $mac
+));
+$check->pollEpon();
+checkPonZte(false, in_array($ifDescr, $check->walks));
+checkPonZte(array('00:11:22:33:44:55' => 'epon-onu_1/2/4:65'), $check->cache('writeInterfaces'));
+checkPonZte(array('285278724.65' => '00:11:22:33:44:55'), $check->cache('writeOnuCache'));
+checkPonZte(array('00:11:22:33:44:55' => array(
+    1 => array('mac' => '00:01:02:03:04:05', 'vlan' => '101'),
+    2 => array('mac' => '00:01:02:03:04:06', 'vlan' => '102')
+)), $check->cache('writeFdb'));
+
+// Check both sides of the old bit boundaries without an IF-MIB response.
+$layouts = array(
+    'ZTE_C620_GPON' => array(285278208, 256, 1, 'gpon-onu_1/'),
+    'ZTE_C620_EPON' => array(285278208, 256, 1, 'epon-onu_1/'),
+    'ZTE_C320_GPON' => array(268435456, 65536, 256, 'gpon-onu_0/'),
+    'ZTE_300' => array(2415919104, 1048576, 65536, 'epon-onu_0/')
+);
+foreach ($layouts as $template => $layout) {
+    list($base, $slotStep, $portStep, $prefix) = $layout;
+    $check = new PonZteCheck($template);
+    $onus = array();
+    $expected = array();
+    foreach (array(1, 7, 8, 9, 15, 16, 17, 20) as $slot) {
+        for ($port = 1; $port <= 16; $port++) {
+            foreach (array(1, 2, 63, 64, 65, 127, 128) as $onu) {
+                $identifier = $slot . '/' . $port . ':' . $onu;
+                $slotIndex = $base + $slot * $slotStep;
+                if ($template == 'ZTE_300') {
+                    $index = sprintf('%.0f', $slotIndex + ($port - 1) * $portStep + $onu * 256);
+                } else {
+                    $index = ($slotIndex + $port * $portStep) . '.' . $onu;
+                }
+                $onus[$index] = $identifier;
+                $expected[$identifier] = $prefix . $identifier;
+            }
+        }
+    }
+    $check->interfacesOnly($onus);
+    checkPonZte($expected, $check->cache('writeInterfaces'));
+    checkPonZte(array($ifName, $ifDescr), $check->walks);
+}
+
+print('ZTE PON checks passed' . PHP_EOL);
