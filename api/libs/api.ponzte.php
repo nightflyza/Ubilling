@@ -7,6 +7,7 @@
  * Use ifindex for ifIndex.onu, olt for OLT-ID.onu or packed for one EPON key.
  * [misc] FDBMODE describes FDBINDEX keys independently of the ONU table.
  * ZTE-AN-MAC-MIB uses vlan_first or port_first. Older tables use packed.
+ * FDBINDEXAN optionally supplies a second, port_first table for EPON.
  */
 class PonZte extends PonBase {
 
@@ -511,16 +512,23 @@ class PonZte extends PonBase {
      *
      * @param array $onus
      * @param array $byInterface
+     * @param string $oid
+     * @param string $mode
      *
-     * @return void
+     * @return array
      */
-    protected function fdbParse($onus, $byInterface) {
+    protected function fdbParse($onus, $byInterface, $oid, $mode) {
         $result = array();
         $counter = 1;
-        $mode = isset($this->currentSnmpTemplate['misc']['FDBMODE']) ? $this->currentSnmpTemplate['misc']['FDBMODE'] : 'auto';
-        foreach ($this->fdbIndex as $eachRow) {
+        $oid = rtrim($oid, '.');
+        $prefix = ltrim($oid, '.') . '.';
+        foreach ($this->snmpwalk($oid) as $eachRow) {
             $line = explode('=', $eachRow, 2);
-            $key = trim($line[0]);
+            $key = ltrim(trim($line[0]), '.');
+            if (strpos($key, $prefix) !== 0) {
+                continue;
+            }
+            $key = substr($key, strlen($prefix));
             if (!isset($line[1]) or !preg_match('/^[0-9]{1,10}(?:\.[0-9]{1,10})+$/D', $key)) {
                 continue;
             }
@@ -557,20 +565,26 @@ class PonZte extends PonBase {
             }
             if (isset($onus[$index])) {
                 $identifier = $onus[$index];
-            } elseif (strpos($index, '.') === false) {
-                $interface = $this->packedOnuDecode($index);
-                if (!$interface or !isset($byInterface[$interface])) {
+            } else {
+                if (strpos($index, '.') === false) {
+                    $interface = $this->packedOnuDecode($index);
+                } elseif ($this->getOnuIndexMode() == 'packed') {
+                    // AN uses ifIndex.onu, while MACINDEX packs the ONU in one number.
+                    // Require a known PON port so uplinks cannot match by bit layout.
+                    $interface = $this->interfaceDecode($index, true);
+                } else {
+                    continue;
+                }
+                if (!$interface or empty($byInterface[$interface])) {
                     continue;
                 }
                 $identifier = $byInterface[$interface];
-            } else {
-                continue;
             }
             $result[$identifier][$counter]['mac'] = $mac;
             $result[$identifier][$counter]['vlan'] = $vlan;
             $counter++;
         }
-        $this->olt->writeFdb($result);
+        return ($result);
     }
 
     /**
@@ -588,7 +602,8 @@ class PonZte extends PonBase {
             $interface = $this->interfaceDecode($index);
             if ($interface) {
                 $interfaces[$identifier] = $interface;
-                $byInterface[$interface] = $identifier;
+                // Do not assign learned MACs to an ambiguous ONU path.
+                $byInterface[$interface] = isset($byInterface[$interface]) ? false : $identifier;
             }
         }
         $this->olt->writeInterfaces($interfaces);
@@ -603,8 +618,13 @@ class PonZte extends PonBase {
         }
 
         if (!empty($this->currentSnmpTemplate['misc']['FDBINDEX'])) {
-            $this->fdbCalc();
-            $this->fdbParse($onus, $byInterface);
+            $misc = $this->currentSnmpTemplate['misc'];
+            $mode = isset($misc['FDBMODE']) ? $misc['FDBMODE'] : 'auto';
+            $fdb = $this->fdbParse($onus, $byInterface, $misc['FDBINDEX'], $mode);
+            if (empty($fdb) and !empty($onus) and !empty($misc['FDBINDEXAN'])) {
+                $fdb = $this->fdbParse($onus, $byInterface, $misc['FDBINDEXAN'], 'port_first');
+            }
+            $this->olt->writeFdb($fdb);
         }
     }
 
