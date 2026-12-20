@@ -428,6 +428,7 @@ foreach (glob(__DIR__ . '/../../config/snmptemplates/ZTE_*') as $file) {
     $time = $base . ($gpon ? '6' : '26');
     checkPonZte($reason, $template['misc']['DEREGREASON']);
     checkPonZte($time, $template['misc']['LASTDEREGTIME']);
+    checkPonZte(($gpon and $c6) ? 'Hex-STRING:' : 'STRING:', $template['misc']['LASTDEREGTIMEVAL']);
     checkPonZte('1', $template['misc']['DEREGSHOWONLINE']);
     $check = new PonZteCheck($template);
     $index = $c6 ? '285278465.1' : ($gpon ? '268501248.1' : '2428502272');
@@ -437,7 +438,8 @@ foreach (glob(__DIR__ . '/../../config/snmptemplates/ZTE_*') as $file) {
         $reason . '.' . $index . '.5 = INTEGER: 1',
         $reason . '.12345.1 = INTEGER: 2'
     );
-    $check->rows[$time] = array($time . '.' . $index . ' = STRING: "2026/01/31 16:10:30"');
+    $timeValue = ($gpon and $c6) ? 'Hex-STRING: 07 EA 01 1F 10 0A 1E 00' : 'STRING: "2026/01/31 16:10:30"';
+    $check->rows[$time] = array($time . '.' . $index . ' = ' . $timeValue);
     if ($gpon) {
         $check->pollGpon();
     } else {
@@ -449,6 +451,7 @@ foreach (glob(__DIR__ . '/../../config/snmptemplates/ZTE_*') as $file) {
     checkPonZte(1, $walks[$reason]);
     checkPonZte(1, $walks[$time]);
     if ($gpon and !$c6) {
+        checkPonZte('Hex-STRING:', $template['misc']['LASTDEREGTIMEIFINDEXVAL']);
         checkPonZte(false, isset($walks[$template['misc']['DEREGREASONIFINDEX']]));
     }
 }
@@ -463,16 +466,81 @@ foreach (array('ZTE_C320_GPON', 'ZTE_C320_GPON_v2', 'ZTE_C320_GPON_v2_ONURX') as
     $check->addRows('misc', 'DEREGREASON', array('268501248.1' => 'No Such Instance currently exists at this OID'));
     $check->addRows('misc', 'LASTDEREGTIME', array('268501248.1' => 'STRING: "2024-12-30 23:59:59"'));
     $anState = '.1.3.6.1.4.1.3902.1082.500.10.2.3.8.1.';
-    $check->rows[$anState . '7'] = array($anState . '7.268501248.1 = INTEGER: 3', $anState . '7.268435456.1 = INTEGER: 12');
-    $check->rows[$anState . '6'] = array($anState . '6.268501248.1 = STRING: "2025-02-28 12:34:56"');
+    $check->rows[$anState . '7'] = array($anState . '7.268501248.1 = INTEGER: 16', $anState . '7.268435456.1 = INTEGER: 12');
+    $check->rows[$anState . '6'] = array($anState . '6.268501248.1 = Hex-STRING: 07 E9 02 1C 0C 22 38 00 2B 02 00');
     $check->pollGpon();
-    checkPonZte(array('ZTEG00000001' => 'Reboot', 'ZTEG00000002' => 'LOSi 2025-02-28 12:34:56'), $check->cache('writeDeregs'));
+    checkPonZte(array('ZTEG00000001' => 'Reboot', 'ZTEG00000002' => 'Rogue Dying Gasp 2025-02-28 12:34:56'), $check->cache('writeDeregs'));
 
     // A partial native table wins for its own rows, even when AN has another cause.
     $check->addRows('misc', 'DEREGREASON', array('268501248.1' => 'INTEGER: 9', '268567040.1' => 'INTEGER: 65535'));
     $check->pollGpon();
     checkPonZte(array('ZTEG00000001' => 'Power off 2024-12-30 23:59:59',
-        'ZTEG00000002' => 'LOSi 2025-02-28 12:34:56'), $check->cache('writeDeregs'));
+        'ZTEG00000002' => 'Rogue Dying Gasp 2025-02-28 12:34:56'), $check->cache('writeDeregs'));
+}
+
+// C320 EPON and C6xx EPON use different indexes. Ignore empty MAC slots.
+foreach (array('ZTE_320', 'ZTE_C620_EPON', 'ZTE_C620_EPON_ONURX') as $model) {
+    $check = new PonZteCheck($model);
+    $an = ($model != 'ZTE_320');
+    $labels = array(0 => '', 1 => 'Unknown', 14 => 'ONU bugsell', 21 => 'Wire down', 22 => 'Power off',
+        23 => 'Timestamp drift', 24 => 'Abnormal ONU RX power', 25 => 'Rogue Dying Gasp',
+        26 => 'Excessive MPCP packets', 27 => 'Excessive OAM packets');
+    $expected = array();
+    foreach ($labels as $code => $label) {
+        $index = $an ? '285278465.' . ($code + 1) : sprintf('%.0f', 2416967936 + $code * 256);
+        $check->addRows('signal', 'MACINDEX', array($index => sprintf('Hex-STRING: 02 00 00 00 00 %02X', $code)));
+        $check->addRows('misc', 'DEREGREASON', array($index => 'INTEGER: ' . $code));
+        if ($code) {
+            $expected[sprintf('02:00:00:00:00:%02x', $code)] = (!$an and $code > 23) ? 'Unknown (' . $code . ')' : $label;
+        }
+    }
+    $empty = $an ? '285278465.40' : '2416977920';
+    $check->addRows('signal', 'MACINDEX', array($empty => 'Hex-STRING: 00 00 00 00 00 00'));
+    $check->addRows('misc', 'DEREGREASON', array($empty => 'INTEGER: 22'));
+    $check->pollEpon();
+    checkPonZte($expected, $check->cache('writeDeregs'));
+}
+
+// GPON reasons observed on C320, C600 and C610 and the C6xx V1.2.2 enumeration.
+foreach (array('ZTE_C320_GPON', 'ZTE_C600_GPON', 'ZTE_C610_GPON') as $model) {
+    $check = new PonZteCheck($model);
+    $an = ($model != 'ZTE_C320_GPON');
+    $port = $an ? '285278977.' : '268501248.';
+    $labels = array(1 => 'Unknown', 2 => 'LOS', 3 => 'LOSi', 4 => 'LOFi', 5 => 'SFi', 6 => 'LOAi', 7 => 'LOAMi',
+        8 => 'Authentication failed', 9 => 'Power off', 10 => 'Deactivated', 11 => 'Deactivation failed',
+        12 => 'Reboot', 13 => 'Shutdown', 14 => 'Unauthorized', 15 => 'SN disabled', 16 => 'Rogue Dying Gasp',
+        17 => 'Excessive PLOAM packets', 18 => 'Excessive OMCI packets', 19 => 'OLT troubleshooting',
+        20 => 'ONU troubleshooting', 21 => 'Abnormal ONU RX power', 22 => 'Administratively disabled', 29 => 'Unknown (29)');
+    $expected = array();
+    foreach ($labels as $code => $label) {
+        $check->addRows('signal', 'SNINDEX', array($port . $code => sprintf('Hex-STRING: 5A 54 45 47 00 00 00 %02X', $code)));
+        $check->addRows('misc', 'DEREGREASON', array($port . $code => 'INTEGER: ' . $code));
+        $expected[sprintf('ZTEG%08X', $code)] = (!$an and $code > 13) ? 'Unknown (' . $code . ')' : $label;
+    }
+    $check->pollGpon();
+    checkPonZte($expected, $check->cache('writeDeregs'));
+}
+
+// RFC 2579 local time, optional UTC offset, and invalid dates alongside a valid reason.
+$check = new PonZteCheck('ZTE_C610_GPON');
+$check->addRows('signal', 'SNINDEX', array('285278977.1' => $serial));
+$check->addRows('misc', 'DEREGREASON', array('285278977.1' => 'INTEGER: rogueDyingGasp(16)'));
+$timeOid = '.1.3.6.1.4.1.3902.1082.500.10.2.3.8.1.6';
+foreach (array(
+    '07 E8 02 1D 17 3B 3A 09' => '2024-02-29 23:59:58',
+    '07 E8 02 1D 17 3B 3A 00 2D 03 1E' => '2024-02-29 23:59:58',
+    '00 00 00 00 00 00 00 00' => '',
+    '07 E9 02 1D 17 3B 3A 00' => '',
+    '07 E8 02 1D 18 3B 3A 00' => '',
+    '07 E8 02 1D 17 3B 3A 0A' => '',
+    '07 E8 02 1D 17 3B 3A 00 00 02 00' => '',
+    '07 E8 02 1D 17 3B 3A 00 2B 0E 00' => '',
+    '07 E8 02 1D 17 3B 3A 00 2B' => '',
+    '07 E8 02 1D 17 3B 3A ZZ' => ''
+) as $hex => $date) {
+    $check->rows[$timeOid] = array($timeOid . '.285278977.1 = Hex-STRING: ' . $hex);
+    $check->pollGpon();
+    checkPonZte(array('ZTEG00000001' => trim('Rogue Dying Gasp ' . $date)), $check->cache('writeDeregs'));
 }
 
 // The last reason is independent of the current signal. Invalid dates and unknown rows are ignored.
@@ -486,7 +554,7 @@ $check->addRows('misc', 'DEREGREASON', array('285278977.1' => 'INTEGER: 2', '285
 $check->addRows('misc', 'LASTDEREGTIME', array('285278977.1' => 'STRING: "2025-02-29 12:34:56"', '285278977.2' => '<invalid>'));
 $check->pollGpon();
 checkPonZte(array('ZTEG00000001' => 'LOS', 'ZTEG00000002' => 'Authentication failed',
-    'ZTEG00000003' => 'Unknown (22)'), $check->cache('writeDeregs'));
+    'ZTEG00000003' => 'Administratively disabled'), $check->cache('writeDeregs'));
 checkPonZte(array('ZTEG00000001' => -21, 'ZTEG00000002' => 'Offline'), $check->cache('writeSignals'));
 $check->rows = array();
 $check->addRows('signal', 'SNINDEX', array('285278977.1' => $serial));

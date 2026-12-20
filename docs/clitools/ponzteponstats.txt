@@ -63,8 +63,10 @@ if ($zteIds) {
             $zteRows = 0;
             $zteMatched = 0;
             $zteValues = array();
+            $zteMatchedReasons = array();
             $zteSamples = array();
             $zteTypes = array();
+            $zteLengths = array();
             foreach (explodeRows(trim((string) $zteRaw)) as $zteLine) {
                 if (!preg_match($ztePattern, trim($zteLine), $zteMatch)) {
                     continue;
@@ -88,17 +90,45 @@ if ($zteIds) {
                 if (isset($zteKnown[$zteIndex])) {
                     $zteMatched++;
                 }
+                $zteHexTime = (stripos($zteValue, 'Hex-STRING:') === 0);
                 if (preg_match('/^(INTEGER|Gauge32|Unsigned32|STRING|Hex-STRING):\s*/i', $zteValue, $zteType)) {
                     $zteTypes[$zteType[1]] = true;
                     $zteValue = trim(substr($zteValue, strlen($zteType[0])), '" ');
                 }
                 if ($zteColumn == 'LastOfflineTime') {
-                    if (preg_match('~^\d{4}[-/]\d\d[-/]\d\d \d\d:\d\d:\d\d$~D', $zteValue) and substr($zteValue, 0, 4) != '0000') {
+                    // SNMPv2-TC DateAndTime. Report lengths even for empty dates.
+                    if ($zteHexTime and preg_match('/^[0-9a-f]{2}(?:\s+[0-9a-f]{2})+$/iD', $zteValue)) {
+                        $zteBytes = array_map('hexdec', preg_split('/\s+/', $zteValue));
+                        $zteLength = count($zteBytes);
+                        $zteLengths[] = $zteLength;
+                        if ($zteLength != 8 and $zteLength != 11) {
+                            continue;
+                        }
+                        if ($zteLength == 11 and (!in_array($zteBytes[8], array(ord('+'), ord('-'))) or $zteBytes[9] > 13 or $zteBytes[10] > 59)) {
+                            continue;
+                        }
+                        if ($zteBytes[7] > 9) {
+                            continue;
+                        }
+                        $zteValue = sprintf('%04d-%02d-%02d %02d:%02d:%02d', $zteBytes[0] * 256 + $zteBytes[1],
+                            $zteBytes[2], $zteBytes[3], $zteBytes[4], $zteBytes[5], $zteBytes[6]);
+                    }
+                    if (preg_match('~^(\d{4})[-/](\d\d)[-/](\d\d) ([01]\d|2[0-3]):[0-5]\d:([0-5]\d|60)$~D', $zteValue, $zteDate)
+                        and checkdate($zteDate[2], $zteDate[3], $zteDate[1])) {
                         $zteValues[] = 1;
+                        if ($zteHexTime and !$zteSamples and isset($zteKnown[$zteIndex])) {
+                            $zteSamples[] = $zteIndex . '=' . $zteValue;
+                        }
                     }
                 } elseif (preg_match('/^(?:[a-zA-Z][A-Za-z0-9_-]*\((-?\d+)\)|(-?\d+))$/D', $zteValue, $zteNumber)) {
                     $zteCode = (int) (isset($zteNumber[2]) ? $zteNumber[2] : $zteNumber[1]);
                     $zteValues[] = $zteCode;
+                    if ($zteColumn == 'LastOfflineReason' and isset($zteKnown[$zteIndex])) {
+                        $zteMatchedReasons[] = $zteCode;
+                        if ($zteName == 'AN-LastOfflineReason' and $zteCode == 16 and count($zteSamples) < 4) {
+                            $zteSamples[] = $zteIndex . '=16';
+                        }
+                    }
                     if (strpos($zteColumn, 'RTT') !== false and $zteCode > 0 and $zteCode < 65535 and count($zteSamples) < 4) {
                         $zteLabel = $zteIndex;
                         if (isset($zteKnown[$zteIndex]) and isset($zteInterfaces[$zteKnown[$zteIndex]])) {
@@ -124,7 +154,19 @@ if ($zteIds) {
                 foreach (array_slice($zteCodes, 0, 20, true) as $zteCode => $zteCount) {
                     $zteInfo .= ' [' . $zteCode . ']=' . $zteCount;
                 }
-            } elseif ($zteSamples) {
+                if ($zteMatchedReasons and count($zteMatchedReasons) != count($zteValues)) {
+                    $zteInfo .= ' matched only';
+                    foreach (array_count_values($zteMatchedReasons) as $zteCode => $zteCount) {
+                        $zteInfo .= ' [' . $zteCode . ']=' . $zteCount;
+                    }
+                }
+            }
+            if ($zteLengths) {
+                foreach (array_count_values($zteLengths) as $zteLength => $zteCount) {
+                    $zteInfo .= ' bytes[' . $zteLength . ']=' . $zteCount;
+                }
+            }
+            if ($zteSamples) {
                 $zteInfo .= ' samples ' . implode(' ', $zteSamples);
             }
             $zteReport[] = $zteInfo . ' ' . implode(',', array_keys($zteTypes));
