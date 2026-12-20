@@ -416,34 +416,47 @@ $check->interfacesOnly(array('545783808' => 'A', '1216872704' => 'B', '214748364
 checkPonZte(array('A' => 'epon-onu_1/2/1:1', 'B' => 'epon-onu_1/1/1:1', 'C' => 'epon-onu_0/1/1:1',
     'D' => 'epon-onu_0/1/1:1', 'E' => 'epon-onu_0/1/16:1', 'F' => 'epon-onu_0/1/1:1'), $check->cache('writeInterfaces'));
 
-// Replay the optional EPON columns with both key formats and a missing measurement.
-foreach (array('ZTE_300' => '2429550848', 'ZTE_C620_EPON_ONURX' => '285278465.1') as $model => $first) {
-    $body = file_get_contents(__DIR__ . '/../../config/snmptemplates/' . $model);
-    $body = preg_replace('/^;(DISTANCE|DISTUNIT|EPONSTATUS|DEREGREASON|LASTDEREGTIME)=/m', '$1=', $body);
-    $template = parse_ini_string($body, true);
-    $second = ($model == 'ZTE_300') ? '812777728' : '285278465.11';
-    $third = ($model == 'ZTE_300') ? '2434728192' : '285278466.1';
+// Check the shipped EPON templates against the two observed MPCP and ONU tables.
+foreach (array('ZTE_300' => '2428502272', 'ZTE_C620_EPON_ONURX' => '285278466.1') as $model => $first) {
+    $template = parse_ini_file(__DIR__ . '/../../config/snmptemplates/' . $model, true);
+    $c300 = ($model == 'ZTE_300');
+    $base = '.1.3.6.1.4.1.3902.';
+    $rttOid = $base . ($c300 ? '1015.1010.1.2.1.1.10' : '1082.500.31.2.1.1.10');
+    $admin = $base . ($c300 ? '1015.1010.1.7.4.1.' : '1082.500.30.4.1.');
+    checkPonZte($rttOid, $template['signal']['DISTANCE']);
+    checkPonZte('tq16', $template['signal']['DISTUNIT']);
+    checkPonZte($admin . '17', $template['misc']['EPONSTATUS']);
+    checkPonZte($admin . '27', $template['misc']['DEREGREASON']);
+    checkPonZte($admin . '26', $template['misc']['LASTDEREGTIME']);
+    $second = $c300 ? '812777728' : '285278466.11';
+    $third = $c300 ? '2434728192' : '285278465.1';
+    $fourth = $c300 ? '2428503040' : '285278467.5';
     $check = new PonZteCheck($template);
     $check->addRows('signal', 'MACINDEX', array(
-        $first => $mac, $second => 'Hex-STRING: 02 00 00 00 00 02', $third => 'Hex-STRING: 02 00 00 00 00 03'
+        $first => $mac, $second => 'Hex-STRING: 02 00 00 00 00 02', $third => 'Hex-STRING: 02 00 00 00 00 03',
+        $fourth => 'Hex-STRING: 02 00 00 00 00 04', '99999' => 'Hex-STRING: 00 00 00 00 00 00'
     ));
-    $check->addRows('signal', 'SIGINDEX', array($first => 'STRING: "-21"', $second => 'STRING: "N/A"', $third => 'STRING: "N/A"'));
+    $check->addRows('signal', 'SIGINDEX', array($first => 'STRING: "-21"', $second => 'STRING: "N/A"',
+        $third => 'STRING: "N/A"', $fourth => 'STRING: "N/A"'));
     $check->addRows('signal', 'DISTANCE', array(
-        $first => 'Gauge32: 1250', $second => 'Unsigned32: 65535', $third => 'INTEGER: 0',
+        $first => $c300 ? 'Gauge32: 3342' : 'Gauge32: 6203', $second => 'Unsigned32: 65535', $third => 'INTEGER: 0',
         $first . '.1' => 'INTEGER: 99', '99999' => 'INTEGER: 1111'
     ));
-    $check->addRows('misc', 'EPONSTATUS', array($first => 'INTEGER: 3', $second => 'INTEGER: poweroff(1)'));
+    $check->addRows('misc', 'EPONSTATUS', array($first => 'INTEGER: 3', $second => 'INTEGER: poweroff(1)', $third => 'INTEGER: 2'));
     $check->addRows('misc', 'DEREGREASON', array(
-        $second => 'INTEGER: powerOff(22)', $third => 'INTEGER: 21', '99999' => 'INTEGER: 23'
+        $first => 'INTEGER: 0', $second => 'INTEGER: 22', $third => 'INTEGER: 21', $fourth => 'INTEGER: 0', '99999' => 'INTEGER: 23'
     ));
     $check->addRows('misc', 'LASTDEREGTIME', array(
-        $first => 'STRING: "0000-00-00 00:00:00"', $second => 'STRING: "2025/02/28 12:34:56"', $third => 'STRING: "<invalid>"'
+        $first => 'STRING: "0000-00-00 00:00:00"', $second => 'STRING: "2025/02/28 12:34:56"',
+        $third => 'STRING: "<invalid>"', $fourth => 'STRING: "2025-02-27 11:22:33"'
     ));
     $check->pollEpon();
-    checkPonZte(array('00:11:22:33:44:55' => 2000), $check->cache('writeDistances'));
-    checkPonZte(array('02:00:00:00:00:02' => 'Power off 2025-02-28 12:34:56', '02:00:00:00:00:03' => 'Wire down'), $check->cache('writeDeregs'));
+    checkPonZte(array('00:11:22:33:44:55' => $c300 ? 5347 : 9925), $check->cache('writeDistances'));
+    // A valid time and a known reason can occur independently. Code zero supplies no reason.
+    checkPonZte(array('02:00:00:00:00:02' => 'Power off 2025-02-28 12:34:56', '02:00:00:00:00:03' => 'Wire down',
+        '02:00:00:00:00:04' => '2025-02-27 11:22:33'), $check->cache('writeDeregs'));
     checkPonZte(array('00:11:22:33:44:55' => '-21', '02:00:00:00:00:02' => 'Offline',
-        '02:00:00:00:00:03' => 'N/A'), $check->cache('writeSignals'));
+        '02:00:00:00:00:03' => 'Offline', '02:00:00:00:00:04' => 'N/A'), $check->cache('writeSignals'));
     $walks = array_count_values($check->walks);
     checkPonZte(1, $walks[$template['signal']['DISTANCE']]);
     foreach (array('EPONSTATUS', 'DEREGREASON', 'LASTDEREGTIME') as $column) {
