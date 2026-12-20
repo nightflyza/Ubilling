@@ -2360,8 +2360,8 @@ class PONizer {
 
             $lastDereg = $this->getLastDeregReason($onuData, $offlineFlag);
             if ($lastDereg != '') {
-                $label = __('Last dereg reason');
-                $onuMiscStats .= ($offlineFlag ? wf_img_sized('skins/offline_icon.png', $label, '12') : $label);
+                $label = htmlspecialchars(__('Last dereg reason'), ENT_QUOTES, 'UTF-8');
+                $onuMiscStats .= wf_tag('img', false, '', 'src="skins/offline_icon.png" width="12" border="0" alt="' . $label . '" title="' . $label . '"');
                 $onuMiscStats .= ' ' . $lastDereg . ' ';
             }
 
