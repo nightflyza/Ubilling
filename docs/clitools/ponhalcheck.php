@@ -122,6 +122,20 @@ class PonHalCheck extends PONizer {
         $this->snmpTemplates[1] = $template;
     }
 
+    /**
+     * Run the chart formatter without touching any live ONU histories.
+     */
+    public static function historyCsv($data, $prefix) {
+        $handle = fopen('php://memory', 'w+');
+        fwrite($handle, $data);
+        rewind($handle);
+        ob_start();
+        self::outputOnuHistory($handle, $prefix);
+        $result = ob_get_clean();
+        fclose($handle);
+        return ($result);
+    }
+
     public function card($onu, $offline) {
         $this->oltData = new OLTAttractor();
         $this->allOnu[1] = $onu;
@@ -385,5 +399,18 @@ foreach (array('Huawei-MA-Gpon', 'Huawei-MA58xx-Gpon', 'Eltex-LTP') as $model) {
         or strpos($poller->card($onu, true), '<font') !== false) {
         throw new Exception('Unexpected deregistration display for ' . $model);
     }
+}
+// Preserve the first measurement, missing samples and numeric offline markers.
+$header = "Time,Signal\n";
+$first = "2026-01-31 23:59:00,-19.62573\n";
+$day = "2026-02-02 10:00:00,0\n2026-02-02 10:01:00,-9000\n";
+$month = "2026-02-01 10:00:00,\n" . $day;
+$history = $first . "2026-02-01 10:00:00,N/A\r\n" . $day . "2026-02-30 10:00:00,-1\ninvalid\n";
+if (PonHalCheck::historyCsv($history, '') !== $header . $first . $month
+    or PonHalCheck::historyCsv($history, '2026-02-') !== $header . $month
+    or PonHalCheck::historyCsv($history, '2026-02-02 ') !== $header . $day
+    or PonHalCheck::historyCsv($history, '2026-03-') !== $header
+    or PonHalCheck::historyCsv('2026-02-02 10:00:00,Unavailable', '') !== $header . "2026-02-02 10:00:00,\n") {
+    throw new Exception('Unexpected ONU history CSV');
 }
 echo "PON HAL checks passed\n";

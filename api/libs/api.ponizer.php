@@ -2705,85 +2705,116 @@ class PONizer {
     }
 
     /**
-     * Renders ONU signal history chart
+     * Keep the existing MAC priority and fall back to serial-based histories.
+     *
+     * @param array $onu
+     *
+     * @return string
+     */
+    protected static function getOnuHistoryFile($onu) {
+        foreach (array('mac', 'serial') as $field) {
+            if (!empty($onu[$field])) {
+                $file = self::ONUSIG_PATH . md5($onu[$field]);
+                if (is_file($file) and is_readable($file)) {
+                    return ($file);
+                }
+            }
+        }
+        return ('');
+    }
+
+    /**
+     * Stream two-column CSV without modifying the collector's history.
+     * Dygraphs treats the first row as labels and empty readings as gaps.
+     *
+     * @param resource $handle
+     * @param string $prefix
+     *
+     * @return void
+     */
+    protected static function outputOnuHistory($handle, $prefix) {
+        $length = strlen($prefix);
+        echo "Time,Signal\n";
+        while (($line = fgets($handle)) !== false) {
+            if ($length and strncmp($line, $prefix, $length) != 0) {
+                continue;
+            }
+            if (!preg_match('/^(\d{4})-(\d{2})-(\d{2}) ([01]\d|2[0-3]):[0-5]\d:[0-5]\d,/', $line, $date)
+                or !checkdate($date[2], $date[3], $date[1])) {
+                continue;
+            }
+            $level = trim(substr($line, strlen($date[0])));
+            if (!is_numeric($level) or !is_finite((float) $level)) {
+                $level = '';
+            }
+            echo $date[0] . $level . "\n";
+        }
+    }
+
+    /**
+     * Serve a chart from the authorized PON or branch view. Fetch just one
+     * ONU instead of loading the inventory for each graph request.
+     *
+     * @param int $onuId
+     * @param string $period
+     * @param bool $branchView
+     *
+     * @return void
+     */
+    public static function ajaxOnuSignalHistory($onuId, $period, $branchView = false) {
+        global $branchControl;
+        $periods = array('day' => curdate() . ' ', 'month' => curmonth() . '-', 'all' => '');
+        if (!is_scalar($onuId) or !preg_match('/^[1-9]\d*$/D', $onuId) or !is_string($period) or !isset($periods[$period])) {
+            header('HTTP/1.1 400 Bad Request');
+            die();
+        }
+
+        $onuDb = new NyanORM(self::TABLE_ONUS);
+        $onuDb->selectable('mac,serial,login');
+        $onuDb->where('id', '=', $onuId);
+        $onus = $onuDb->getAll();
+        $file = '';
+        if (!empty($onus)) {
+            $onu = reset($onus);
+            if (!$branchView or (isset($branchControl) and $branchControl->isMyUser($onu['login']))) {
+                $file = self::getOnuHistoryFile($onu);
+            }
+        }
+        $handle = $file ? @fopen($file, 'rb') : false;
+        if (!$handle) {
+            header('HTTP/1.1 404 Not Found');
+            die();
+        }
+
+        header('Content-Type: text/csv; charset=UTF-8');
+        header('Cache-Control: private, no-store');
+        self::outputOnuHistory($handle, $periods[$period]);
+        fclose($handle);
+        die();
+    }
+
+    /**
+     * Renders ONU signal history charts
      *
      * @param int $onuId
      * @return string
      */
     protected function onuSignalHistory($onuId, $ShowTitle = false, $ShowXLabel = false, $ShowYLabel = false, $ShowRangeSelector = false) {
-        $billCfg = $this->ubConfig->getBilling();
-        $chartsWidth = '90%';
-        $chartsHeight = '300';
-        if ($this->ONUChartsSpoilerClosed) {
-            $chartsWidth = '800';
-        }
         $onuId = ubRouting::filters($onuId, 'int');
-        $result = '';
-        if (isset($this->allOnu[$onuId])) {
-            //not empty MAC
-            if ($this->allOnu[$onuId]['mac']) {
-                if (file_exists(self::ONUSIG_PATH . md5($this->allOnu[$onuId]['mac']))) {
-                    $historyKey = self::ONUSIG_PATH . md5($this->allOnu[$onuId]['mac']);
-                    $historyKeyMonth = self::ONUSIG_PATH . md5($this->allOnu[$onuId]['mac']) . '_month';
-                } elseif (file_exists(self::ONUSIG_PATH . md5($this->allOnu[$onuId]['serial']))) {
-                    $historyKey = self::ONUSIG_PATH . md5($this->allOnu[$onuId]['serial']);
-                    $historyKeyMonth = self::ONUSIG_PATH . md5($this->allOnu[$onuId]['serial']) . '_month';
-                } else {
-                    $historyKey = '';
-                    $historyKeyMonth = '';
-                }
-                if (!empty($historyKey)) {
-                    $curdate = curdate();
-                    $curmonth = curmonth() . '-';
-                    $getMonthDataCmd = $billCfg['CAT'] . ' ' . $historyKey . ' | ' . $billCfg['GREP'] . ' ' . $curmonth;
-                    $rawData = shell_exec($getMonthDataCmd);
-                    $result .= wf_delimiter();
-                    //current day signal levels
-                    $todaySignal = '';
+        if (empty($this->allOnu[$onuId]) or !self::getOnuHistoryFile($this->allOnu[$onuId])) {
+            return ('');
+        }
 
-                    if (!empty($rawData)) {
-                        $todayTmp = explodeRows($rawData);
-                        if (!empty($todayTmp)) {
-                            foreach ($todayTmp as $io => $each) {
-                                if (ispos($each, $curdate)) {
-                                    $todaySignal .= $each . "\n";
-                                }
-                            }
-                        }
-                    }
-
-                    $GraphTitle = ($ShowTitle) ? __('Today') : '';
-                    $GraphXLabel = ($ShowXLabel) ? __('Time') : '';
-                    $GraphYLabel = ($ShowYLabel) ? __('Signal') : '';
-                    $result .= wf_Graph($todaySignal, $chartsWidth, $chartsHeight, false, $GraphTitle, $GraphXLabel, $GraphYLabel, $ShowRangeSelector);
-                    $result .= wf_delimiter(2);
-
-                    //current month signal levels
-                    $monthSignal = '';
-                    $curmonth = curmonth();
-                    if (!empty($rawData)) {
-                        $monthTmp = explodeRows($rawData);
-                        if (!empty($monthTmp)) {
-                            foreach ($monthTmp as $io => $each) {
-                                if (ispos($each, $curmonth)) {
-                                    $monthSignal .= $each . "\n";
-                                }
-                            }
-                        }
-                    }
-
-                    $GraphTitle = ($ShowTitle) ? __('Monthly graph') : '';
-                    $GraphXLabel = ($ShowXLabel) ? __('Date') : '';
-                    file_put_contents($historyKeyMonth, $monthSignal);
-                    $result .= wf_GraphCSV($historyKeyMonth, $chartsWidth, $chartsHeight, false, $GraphTitle, $GraphXLabel, $GraphYLabel, $ShowRangeSelector);
-                    $result .= wf_delimiter(2);
-
-                    //all time signal history
-                    $GraphTitle = ($ShowTitle) ? __('All time graph') : '';
-                    $result .= wf_GraphCSV($historyKey, $chartsWidth, $chartsHeight, false, $GraphTitle, $GraphXLabel, $GraphYLabel, $ShowRangeSelector);
-                    $result .= wf_delimiter();
-                }
-            }
+        $chartsWidth = $this->ONUChartsSpoilerClosed ? '800' : '90%';
+        $baseUrl = (ubRouting::get('module') == 'pl_branchesonuview') ? '?module=pl_branchesonuview' : self::URL_ME;
+        $baseUrl .= '&onuid=' . $onuId . '&ajaxonusignal=';
+        $GraphYLabel = $ShowYLabel ? __('Signal') : '';
+        $result = wf_delimiter();
+        foreach (array('day' => __('Today'), 'month' => __('Monthly graph'), 'all' => __('All time graph')) as $period => $title) {
+            $GraphTitle = $ShowTitle ? $title : '';
+            $GraphXLabel = $ShowXLabel ? (($period == 'day') ? __('Time') : __('Date')) : '';
+            $result .= wf_GraphCSV($baseUrl . $period, $chartsWidth, '300', false, $GraphTitle, $GraphXLabel, $GraphYLabel, $ShowRangeSelector);
+            $result .= wf_delimiter(($period == 'all') ? 1 : 2);
         }
         return ($result);
     }

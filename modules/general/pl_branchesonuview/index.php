@@ -6,6 +6,10 @@ if (cfr('BRANCHESONUVIEW')) {
     if ($altCfg['PON_ENABLED']) {
         if ($altCfg['BRANCHES_ONUVIEW']) {
             if ($altCfg['BRANCHES_ENABLED']) {
+                if (ubRouting::checkGet('ajaxonusignal', false)) {
+                    PONizer::ajaxOnuSignalHistory(ubRouting::get('onuid'), ubRouting::get('ajaxonusignal'), true);
+                }
+
                 $pon = new PONizer();
 
                 //getting OLT FDB list
