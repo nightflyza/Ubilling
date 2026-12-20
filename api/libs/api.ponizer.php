@@ -129,7 +129,14 @@ class PONizer {
      *
      * @var bool
      */
-    protected $showDeregOnline = false;
+    protected $hasDeregHistory = false;
+
+    /**
+     * Show the last deregistration after the ONU reconnects.
+     *
+     * @var bool
+     */
+    protected $showDeregOnline = true;
 
     /**
      * Contains ONU indexes cache as mac=>oltid
@@ -557,6 +564,7 @@ class PONizer {
      */
     protected function loadAlter() {
         $this->altCfg = $this->ubConfig->getAlter();
+        $this->showDeregOnline = (bool) $this->ubConfig->getAlterParam('ZTEPON_SHOW_DEREG_ONLINE', 1);
     }
 
     /**
@@ -1624,10 +1632,11 @@ class PONizer {
     public function flushOnuAjListCache($oltId) {
         if ($this->onuCacheTimeout) {
             if (!empty($oltId)) {
+                $listKey = UbillingCache::CACHE_PREFIX . self::KEY_ONULISTAJ . $oltId;
                 $allCacheKeys = $this->cache->getAllcache();
                 if (!empty($allCacheKeys)) {
                     foreach ($allCacheKeys as $io => $eachKey) {
-                        if ((UbillingCache::CACHE_PREFIX . self::KEY_ONULISTAJ . $oltId) == $eachKey) {
+                        if ($eachKey == $listKey or strpos($eachKey, $listKey . '_') === 0) {
                             $cleanKey = str_replace(UbillingCache::CACHE_PREFIX, '', $eachKey);
                             $this->cache->delete($cleanKey);
                         }
@@ -3645,6 +3654,19 @@ class PONizer {
     }
 
     /**
+     * @param int $oltId
+     *
+     * @return bool
+     */
+    protected function hasOltDeregHistory($oltId) {
+        if (!isset($this->allOltSnmp[$oltId])) {
+            return (false);
+        }
+        $modelId = $this->allOltSnmp[$oltId]['modelid'];
+        return (!empty($this->snmpTemplates[$modelId]['misc']['DEREGSHOWONLINE']));
+    }
+
+    /**
      * Keep historical events separate from collectors reporting current outages.
      * The same serial or MAC may also have an old registration on another OLT.
      *
@@ -3654,13 +3676,10 @@ class PONizer {
      * @return array|false false for collectors without event history
      */
     protected function getOltDeregHistory($oltId, $offlineOnly = false) {
-        if (!isset($this->allOltSnmp[$oltId])) {
+        if (!$this->hasOltDeregHistory($oltId)) {
             return (false);
         }
         $modelId = $this->allOltSnmp[$oltId]['modelid'];
-        if (empty($this->snmpTemplates[$modelId]['misc']['DEREGSHOWONLINE'])) {
-            return (false);
-        }
         $signal = $this->snmpTemplates[$modelId]['signal'];
         if (!empty($signal['COLLECTORNAME']) and stripos($signal['COLLECTORNAME'], 'PONZte') === 0 and !PONZteHal::isNewCollectorEnabled()) {
             // Ignore the new collector's cache after a rollback to legacy.
@@ -3699,10 +3718,28 @@ class PONizer {
      */
     protected function loadLastDeregCache($oltId = 0) {
         $this->lastDeregCache = $this->getOltDeregHistory($oltId);
-        $this->showDeregOnline = is_array($this->lastDeregCache);
-        if (!$this->showDeregOnline) {
+        $this->hasDeregHistory = is_array($this->lastDeregCache);
+        if (!$this->hasDeregHistory) {
             $this->lastDeregCache = $this->reviewDataSet($this->oltData->getDeregsAll());
         }
+    }
+
+    /**
+     * Keep the map filter value plain and highlight only the reason in the UI.
+     * A timestamp without a reason needs no styling.
+     *
+     * @param string $event
+     *
+     * @return array
+     */
+    protected function formatOfflineDereg($event) {
+        $reason = preg_replace('/(?:^| )\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/D', '', $event);
+        $styled = $event;
+        if ($reason != '') {
+            $styled = wf_tag('font', false, '', 'color="' . self::COLOR_BAD . '"') . $reason . wf_tag('font', true);
+            $styled .= substr($event, strlen($reason));
+        }
+        return (array('raw' => strip_tags($reason != '' ? $reason : $event), 'styled' => $styled));
     }
 
     /**
@@ -3714,9 +3751,20 @@ class PONizer {
      * @return string
      */
     protected function getLastDeregReason($onuData, $offline) {
-        if ($this->showDeregOnline) {
+        if ($this->hasDeregHistory) {
+            if (!$offline and !$this->showDeregOnline) {
+                return ('');
+            }
             $key = $this->getDeregKey($onuData);
-            return (isset($this->lastDeregCache[$key]) ? $this->lastDeregCache[$key] : '');
+            if (isset($this->lastDeregCache[$key])) {
+                $event = $this->lastDeregCache[$key];
+                if ($offline) {
+                    $formatted = $this->formatOfflineDereg($event);
+                    return ($formatted['styled']);
+                }
+                return ($event);
+            }
+            return ('');
         }
         if ($offline) {
             if (isset($this->lastDeregCache[$onuData['mac']])) {
@@ -3972,7 +4020,12 @@ class PONizer {
 
         //try to get all data from cache
         if ($this->onuCacheTimeout) {
-            $ajData = $this->cache->get(self::KEY_ONULISTAJ . $OltId, $this->onuCacheTimeout);
+            // Cached JSON already contains the rendered reason and its visibility.
+            $listKey = self::KEY_ONULISTAJ . $OltId;
+            if ($this->hasOltDeregHistory($OltId)) {
+                $listKey .= PONZteHal::isNewCollectorEnabled() ? ($this->showDeregOnline ? '_history' : '_offline') : '_legacy';
+            }
+            $ajData = $this->cache->get($listKey, $this->onuCacheTimeout);
             if (!empty($ajData)) {
                 $fromCache = true;
             }
@@ -4160,7 +4213,7 @@ class PONizer {
 
             //update cache if required
             if ($this->onuCacheTimeout and !$fromCache) {
-                $this->cache->set(self::KEY_ONULISTAJ . $OltId, $ajData, $this->onuCacheTimeout);
+                $this->cache->set($listKey, $ajData, $this->onuCacheTimeout);
             }
         }
 
@@ -4656,9 +4709,7 @@ class PONizer {
                 if (is_array($offlineEvents[$oltId])) {
                     $key = $this->getDeregKey($each);
                     if (isset($offlineEvents[$oltId][$key])) {
-                        $event = $offlineEvents[$oltId][$key];
-                        $result[$each['login']]['raw'] = preg_replace('/ \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/D', '', strip_tags($event));
-                        $result[$each['login']]['styled'] = $event;
+                        $result[$each['login']] = $this->formatOfflineDereg($offlineEvents[$oltId][$key]);
                     }
                     continue;
                 }
