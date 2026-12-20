@@ -125,6 +125,13 @@ class PONizer {
     protected $lastDeregCache = array();
 
     /**
+     * Does this template report the last event even after the ONU reconnects?
+     *
+     * @var bool
+     */
+    protected $showDeregOnline = false;
+
+    /**
      * Contains ONU indexes cache as mac=>oltid
      *
      * @var array
@@ -2316,8 +2323,8 @@ class PONizer {
         if (isset($this->allOnu[$onuId])) {
             $this->loadInterfaceCache();
             $this->loadDistanceCache();
-            $this->loadLastDeregCache();
             $onuData = $this->allOnu[$onuId];
+            $this->loadLastDeregCache($onuData['oltid']);
             $onuMiscStats = '';
 
             // interface
@@ -2342,16 +2349,11 @@ class PONizer {
                 }
             }
 
-            //last dereg reason
-            if ($offlineFlag) {
-                $offlineIcon = wf_img_sized('skins/offline_icon.png', __('Last dereg reason'), '12');
-                if (isset($this->lastDeregCache[$onuData['mac']])) {
-                    $onuMiscStats .= $offlineIcon . ' ' . $this->lastDeregCache[$onuData['mac']] . ' ';
-                } else {
-                    if (isset($this->lastDeregCache[$onuData['serial']])) {
-                        $onuMiscStats .= $offlineIcon . ' ' . $this->lastDeregCache[$onuData['serial']] . ' ';
-                    }
-                }
+            $lastDereg = $this->getLastDeregReason($onuData, $offlineFlag);
+            if ($lastDereg != '') {
+                $label = __('Last dereg reason');
+                $onuMiscStats .= ($offlineFlag ? wf_img_sized('skins/offline_icon.png', $label, '12') : $label);
+                $onuMiscStats .= ' ' . $lastDereg . ' ';
             }
 
             //polling time here
@@ -3643,12 +3645,88 @@ class PONizer {
     }
 
     /**
+     * Keep historical events separate from collectors reporting current outages.
+     * The same serial or MAC may also have an old registration on another OLT.
+     *
+     * @param int $oltId
+     * @param bool $offlineOnly
+     *
+     * @return array|false false for collectors without event history
+     */
+    protected function getOltDeregHistory($oltId, $offlineOnly = false) {
+        if (!isset($this->allOltSnmp[$oltId])) {
+            return (false);
+        }
+        $modelId = $this->allOltSnmp[$oltId]['modelid'];
+        if (empty($this->snmpTemplates[$modelId]['misc']['DEREGSHOWONLINE'])) {
+            return (false);
+        }
+        $signal = $this->snmpTemplates[$modelId]['signal'];
+        if (!empty($signal['COLLECTORNAME']) and stripos($signal['COLLECTORNAME'], 'PONZte') === 0 and !PONZteHal::isNewCollectorEnabled()) {
+            // Ignore the new collector's cache after a rollback to legacy.
+            return (array());
+        }
+        $olt = new OLTAttractor($oltId);
+        $events = $olt->readDeregs();
+        if (empty($events)) {
+            return (array());
+        }
+        if ($offlineOnly) {
+            $offline = array_keys((array) $olt->readSignals(), self::NO_SIGNAL, true);
+            $events = array_intersect_key($events, array_flip($offline));
+        }
+        return ($events);
+    }
+
+    /**
+     * @param array $onuData
+     *
+     * @return string
+     */
+    protected function getDeregKey($onuData) {
+        if ($this->getOltOnuRenderMode($onuData['oltid']) == 'serial') {
+            return (strtoupper((string) $onuData['serial']));
+        }
+        return (strtolower((string) $onuData['mac']));
+    }
+
+    /**
      * Loads ONU last dereg reasons cache
+     *
+     * @param int $oltId
      *
      * @return void
      */
-    protected function loadLastDeregCache() {
-        $this->lastDeregCache = $this->reviewDataSet($this->oltData->getDeregsAll());
+    protected function loadLastDeregCache($oltId = 0) {
+        $this->lastDeregCache = $this->getOltDeregHistory($oltId);
+        $this->showDeregOnline = is_array($this->lastDeregCache);
+        if (!$this->showDeregOnline) {
+            $this->lastDeregCache = $this->reviewDataSet($this->oltData->getDeregsAll());
+        }
+    }
+
+    /**
+     * Returns the latest event without changing the ONU's current signal state.
+     *
+     * @param array $onuData
+     * @param bool $offline
+     *
+     * @return string
+     */
+    protected function getLastDeregReason($onuData, $offline) {
+        if ($this->showDeregOnline) {
+            $key = $this->getDeregKey($onuData);
+            return (isset($this->lastDeregCache[$key]) ? $this->lastDeregCache[$key] : '');
+        }
+        if ($offline) {
+            if (isset($this->lastDeregCache[$onuData['mac']])) {
+                return ($this->lastDeregCache[$onuData['mac']]);
+            }
+            if (isset($this->lastDeregCache[$onuData['serial']])) {
+                return ($this->lastDeregCache[$onuData['serial']]);
+            }
+        }
+        return ('');
     }
 
     /**
@@ -3935,7 +4013,7 @@ class PONizer {
 
             $lastDeregCacheAvail = $this->oltData->isDeregsAvailable();
             if ($lastDeregCacheAvail) {
-                $this->loadLastDeregCache();
+                $this->loadLastDeregCache($OltId);
             }
 
             if (!empty($OnuByOLT)) {
@@ -4063,19 +4141,7 @@ class PONizer {
                         }
 
                         if ($lastDeregCacheAvail) {
-                            if ($ONUIsOffline) {
-                                $deregReason = '';
-                                if (isset($this->lastDeregCache[$each['mac']])) {
-                                    $deregReason = $this->lastDeregCache[$each['mac']];
-                                } else {
-                                    if (isset($this->lastDeregCache[$each['serial']])) {
-                                        $deregReason = $this->lastDeregCache[$each['serial']];
-                                    }
-                                }
-                                $data[] = $deregReason;
-                            } else {
-                                $data[] = '';
-                            }
+                            $data[] = $this->getLastDeregReason($each, $ONUIsOffline);
                         }
 
                         $data[] = $userLink;
@@ -4580,7 +4646,22 @@ class PONizer {
                 }
             }
 
+            // Maps must not count a past power failure as a current outage.
+            $offlineEvents = array();
             foreach ($allOnuRecs as $io => $each) {
+                $oltId = $each['oltid'];
+                if (!isset($offlineEvents[$oltId])) {
+                    $offlineEvents[$oltId] = $this->getOltDeregHistory($oltId, true);
+                }
+                if (is_array($offlineEvents[$oltId])) {
+                    $key = $this->getDeregKey($each);
+                    if (isset($offlineEvents[$oltId][$key])) {
+                        $event = $offlineEvents[$oltId][$key];
+                        $result[$each['login']]['raw'] = preg_replace('/ \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/D', '', strip_tags($event));
+                        $result[$each['login']]['styled'] = $event;
+                    }
+                    continue;
+                }
                 if (isset($deregsCache[$each['mac']])) {
                     $result[$each['login']]['raw'] = strip_tags($deregsCache[$each['mac']]);
                     $result[$each['login']]['styled'] = $deregsCache[$each['mac']];

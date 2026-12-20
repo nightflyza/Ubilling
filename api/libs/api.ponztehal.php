@@ -12,13 +12,22 @@ abstract class PONZteHal {
     protected $collector;
 
     /**
+     * Polling and display must use the same collector selection.
+     *
+     * @return bool
+     */
+    public static function isNewCollectorEnabled() {
+        global $ubillingConfig;
+        return ((string) $ubillingConfig->getAlterParam('ZTEPON_ENABLE_NEW_CLASS_VERSION', 0) === '1');
+    }
+
+    /**
      * @param array $oltParameters
      * @param array $snmpTemplates
      */
     public function __construct($oltParameters, $snmpTemplates) {
-        global $ubillingConfig;
         $oltParameters['TYPE'] = $this->ponType;
-        if ((string) $ubillingConfig->getAlterParam('ZTEPON_ENABLE_NEW_CLASS_VERSION', 0) === '1') {
+        if (self::isNewCollectorEnabled()) {
             $this->collector = new PonZte($oltParameters, $snmpTemplates);
         } else {
             $this->collector = new PonZteLegacy($oltParameters, $snmpTemplates);
