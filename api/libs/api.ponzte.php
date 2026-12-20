@@ -457,6 +457,35 @@ class PonZte extends PonBase {
     }
 
     /**
+     * Maps a ZTE-AN ifIndex to the port index used by the serial number table.
+     * C320 IF-MIB and ZXGPON-SERVICE-MIB can reuse the same number for different ports.
+     *
+     * @param string $portIndex
+     *
+     * @return int|string|false
+     */
+    protected function onuPortIndex($portIndex) {
+        if (!$this->isLegacyGpon()) {
+            return ($portIndex);
+        }
+        if (isset($this->intIndex[$portIndex])) {
+            $path = $this->intIndex[$portIndex];
+            $index = $this->legacyPortIndex($path);
+            if (!empty($this->legacyPorts[$index]) and $this->legacyPorts[$index] === $path) {
+                return ($index);
+            }
+        } elseif (($portIndex >> 16) == 0x1101) {
+            // First AN rack and shelf without IF-MIB.
+            $index = 0x10000000 | (($portIndex & 65535) << 8);
+            $path = '1/' . (($portIndex >> 8) & 255) . '/' . ($portIndex & 255);
+            if (!isset($this->legacyPorts[$index]) or $this->legacyPorts[$index] === $path) {
+                return ($index);
+            }
+        }
+        return (false);
+    }
+
+    /**
      * Returns the ONU key from a ZTE-AN-MAC-MIB forwarding entry.
      *
      * @param string $portIndex
@@ -469,23 +498,10 @@ class PonZte extends PonBase {
         $type = $subIndex >> 27;
         $onu = ($subIndex >> 16) & 2047;
         if ($type >= 1 and $type <= 5 and $onu) {
-            // C320 v2 can use the AN forwarding table with legacy serial numbers.
-            if ($this->isLegacyGpon()) {
-                if (isset($this->intIndex[$portIndex])) {
-                    $path = $this->intIndex[$portIndex];
-                    $portIndex = $this->legacyPortIndex($path);
-                    if (empty($this->legacyPorts[$portIndex]) or $this->legacyPorts[$portIndex] !== $path) {
-                        return (false);
-                    }
-                } elseif (($portIndex >> 16) == 0x1101) {
-                    // First AN rack and shelf without IF-MIB.
-                    $portIndex = 0x10000000 | (($portIndex & 65535) << 8);
-                } else {
-                    // An unknown ifIndex may coincide with an unrelated OLT ID.
-                    return (false);
-                }
+            $portIndex = $this->onuPortIndex($portIndex);
+            if ($portIndex !== false) {
+                return ($portIndex . '.' . $onu);
             }
-            return ($portIndex . '.' . $onu);
         }
         return (false);
     }
@@ -593,7 +609,7 @@ class PonZte extends PonBase {
     }
 
     /**
-     * Reads an optional EPON column once for the whole OLT. Accept only exact
+     * Reads one optional SNMP column per OLT. Accept only exact
      * ONU keys from this poll, including the full ifIndex.onuId on C6xx.
      *
      * @param string $section
@@ -602,26 +618,41 @@ class PonZte extends PonBase {
      *
      * @return array
      */
-    protected function readEponColumn($section, $option, $onus) {
+    protected function readOnuColumn($section, $option, $onus) {
         $result = array();
         if (empty($onus) or empty($this->currentSnmpTemplate[$section][$option])) {
             return ($result);
         }
         $oid = rtrim($this->currentSnmpTemplate[$section][$option], '.');
         $pattern = '/^\.?' . preg_quote(ltrim($oid, '.'), '/') . '\.(\d+(?:\.\d+)?)\s*=\s*(.+)$/D';
+        $ifIndex = ($option == 'DEREGREASONIFINDEX' or $option == 'LASTDEREGTIMEIFINDEX');
         foreach ($this->snmpwalk($oid) as $eachRow) {
-            if (!preg_match($pattern, trim($eachRow), $match) or !isset($onus[$match[1]])) {
+            if (!preg_match($pattern, trim($eachRow), $match)) {
                 continue;
             }
             $index = $match[1];
+            if ($ifIndex) {
+                $parts = explode('.', $index);
+                $port = $this->onuPortIndex($parts[0]);
+                if ($port === false or !isset($parts[1])) {
+                    continue;
+                }
+                $index = $port . '.' . $parts[1];
+            }
+            if (!isset($onus[$index])) {
+                continue;
+            }
             $value = trim(preg_replace('/^(?:INTEGER|Gauge32|Unsigned32|STRING):\s*/i', '', $match[2]), '" ');
-            if ($option == 'LASTDEREGTIME') {
+            if ($option == 'LASTDEREGTIME' or $option == 'LASTDEREGTIMEIFINDEX') {
                 if (preg_match('~^(\d{4})[-/](\d\d)[-/](\d\d) ([01]\d|2[0-3]):[0-5]\d:[0-5]\d$~D', $value, $date)
                     and checkdate($date[2], $date[3], $date[1])) {
                     $result[$index] = str_replace('/', '-', $value);
                 }
-            } elseif (preg_match('/^(?:[A-Za-z]+\((\d{1,5})\)|(\d{1,5}))$/D', $value, $number)) {
-                $result[$index] = (int) (isset($number[2]) ? $number[2] : $number[1]);
+            } elseif (preg_match('/^(?:[A-Za-z][A-Za-z0-9_-]*\((\d{1,5})\)|(\d{1,5}))$/D', $value, $number)) {
+                $value = (int) (isset($number[2]) ? $number[2] : $number[1]);
+                if ($value < 65535) {
+                    $result[$index] = $value;
+                }
             }
         }
         return ($result);
@@ -644,8 +675,8 @@ class PonZte extends PonBase {
             return;
         }
         $distances = array();
-        foreach ($this->readEponColumn('signal', 'DISTANCE', $onus) as $index => $value) {
-            if (!$value or $value >= 65535) {
+        foreach ($this->readOnuColumn('signal', 'DISTANCE', $onus) as $index => $value) {
+            if (!$value) {
                 continue;
             }
             if ($signal['DISTUNIT'] == 'tq16') {
@@ -658,38 +689,88 @@ class PonZte extends PonBase {
     }
 
     /**
-     * Reads current registration state separately from the last offline event.
-     * An unavailable optical reading alone does not imply a deregistration.
+     * Current EPON state can qualify an unavailable reading, never a measured signal.
      *
      * @param array $onus
      *
      * @return void
      */
-    protected function pollEponDereg($onus) {
-        foreach ($this->readEponColumn('misc', 'EPONSTATUS', $onus) as $index => $state) {
+    protected function pollEponStatus($onus) {
+        foreach ($this->readOnuColumn('misc', 'EPONSTATUS', $onus) as $index => $state) {
             // onuMgmtOnlineStatus: poweroff(1), offline(2), online(3).
             if (($state == 1 or $state == 2) and (!isset($this->sigIndex[$index]) or !is_numeric($this->sigIndex[$index]))) {
                 $this->sigIndex[$index] = 'Offline';
             }
         }
-        if (empty($this->currentSnmpTemplate['misc']['DEREGREASON']) and empty($this->currentSnmpTemplate['misc']['LASTDEREGTIME'])) {
+    }
+
+    /**
+     * LastOfflineReason and the current ONU phase have different enumerations.
+     * Keep the Ubilling labels for link and power failures.
+     *
+     * @param int $code
+     *
+     * @return string
+     */
+    protected function deregReason($code) {
+        if (!$code) {
+            return ('');
+        }
+        if ($this->ponType == 'GPON') {
+            // zxAnGponSrvOnuLastOfflineReason and the extended C3xx state table.
+            $labels = array(
+                1 => 'Unknown', 2 => 'LOS', 3 => 'LOSi', 4 => 'LOFi', 5 => 'SFi', 6 => 'LOAi', 7 => 'LOAMi',
+                8 => 'Authentication failed', 9 => 'Power off', 10 => 'Deactivated', 11 => 'Deactivation failed',
+                12 => 'Reboot', 13 => 'Shutdown'
+            );
+        } else {
+            // zxAnEponOnuLastOfflineReason
+            $labels = array(1 => 'Unknown', 14 => 'ONU bugsell', 21 => 'Wire down', 22 => 'Power off', 23 => 'Timestamp drift');
+        }
+        return (isset($labels[$code]) ? $labels[$code] : 'Unknown (' . $code . ')');
+    }
+
+    /**
+     * Cache the last event per MAC or serial, independently of the current signal.
+     * Some C320 releases lack all or part of the native reason column.
+     * Always take the reason and time of an event from the same table.
+     *
+     * @param array $onus
+     *
+     * @return void
+     */
+    protected function pollDereg($onus) {
+        $misc = isset($this->currentSnmpTemplate['misc']) ? $this->currentSnmpTemplate['misc'] : array();
+        if (empty($misc['DEREGREASON']) and empty($misc['LASTDEREGTIME']) and empty($misc['DEREGREASONIFINDEX'])) {
             return;
         }
-        // ZTE-AN-EPON-SERVICE-PRIVATE-MIB, zxAnEponOnuLastOfflineReason
-        $labels = array(1 => 'Unknown', 14 => 'ONU bugsell', 21 => 'Wire down', 22 => 'Power off', 23 => 'Timestamp drift');
-        $reasons = $this->readEponColumn('misc', 'DEREGREASON', $onus);
-        $times = $this->readEponColumn('misc', 'LASTDEREGTIME', $onus);
-        $result = array();
-        foreach ($onus as $index => $mac) {
-            $event = '';
-            if (isset($reasons[$index]) and isset($labels[$reasons[$index]])) {
-                $event = $labels[$reasons[$index]];
+        $reasons = $this->readOnuColumn('misc', 'DEREGREASON', $onus);
+        $times = $this->readOnuColumn('misc', 'LASTDEREGTIME', $onus);
+        if (!empty($misc['DEREGREASONIFINDEX'])) {
+            $missing = array_filter($reasons) ? array_diff_key($onus, $reasons) : $onus;
+            $alternate = array_filter($this->readOnuColumn('misc', 'DEREGREASONIFINDEX', $missing));
+            if ($alternate) {
+                $reasons = $alternate + $reasons;
+                $times = array_diff_key($times, $alternate);
+                $times += $this->readOnuColumn('misc', 'LASTDEREGTIMEIFINDEX', $alternate);
             }
+        }
+        $result = array();
+        if ($this->ponType == 'GPON') {
+            // Serial numbers must also match when the signal walk returned no rows.
+            $onus = array_map('strtoupper', $onus);
+        }
+        $counts = array_count_values($onus);
+        foreach ($onus as $index => $identifier) {
+            if (empty($identifier) or $counts[$identifier] != 1) {
+                continue;
+            }
+            $event = isset($reasons[$index]) ? $this->deregReason($reasons[$index]) : '';
             if (isset($times[$index])) {
                 $event = trim($event . ' ' . $times[$index]);
             }
             if ($event != '') {
-                $result[$mac] = $event;
+                $result[$identifier] = $event;
             }
         }
         $this->olt->writeDeregs($result);
@@ -726,7 +807,8 @@ class PonZte extends PonBase {
         $this->sigIndexCalc($this->macIndex, true);
         $this->signalIndexProcessing();
         $onus = $this->resolveEponMacs();
-        $this->pollEponDereg($onus);
+        $this->pollEponStatus($onus);
+        $this->pollDereg($onus);
         $this->pollEponDistances($onus);
         $this->writeEponSignals($onus);
         $this->pollInterfaces($onus);
@@ -743,6 +825,7 @@ class PonZte extends PonBase {
         $this->pollGponSignals();
 
         $this->pollInterfaces($this->snIndex);
+        $this->pollDereg($this->snIndex);
 
         $this->pollSystem();
     }

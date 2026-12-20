@@ -80,8 +80,24 @@ class OLTAttractor {
     const ONUSIG_PATH = '';
 
     public static $writes = array();
+    public static $events = array();
+    public static $signals = array();
+    protected $id;
 
-    public function __construct($oltid) {
+    public function __construct($oltid = 0) {
+        $this->id = $oltid;
+    }
+
+    public function readDeregs() {
+        return (self::$events[$this->id]);
+    }
+
+    public function readSignals() {
+        return (self::$signals[$this->id]);
+    }
+
+    public function getDeregsAll() {
+        return (self::$events[1] + self::$events[2]);
     }
 
     public function __call($method, $args) {
@@ -100,6 +116,18 @@ class PonHalCheck extends PONizer {
         $this->allOltDevices[1] = 'Test OLT';
         $this->allOltSnmp[1] = array('ip' => '192.0.2.1', 'community' => '', 'modelid' => 1, 'nofdbquery' => false);
         $this->snmpTemplates[1] = $template;
+    }
+
+    public function card($onu, $offline) {
+        $this->oltData = new OLTAttractor();
+        $this->allOnu[1] = $onu;
+        return ($this->renderOnuMiscStats(1, array('isoffline' => $offline, 'polltime' => 0, 'pollnow' => false)));
+    }
+
+    protected function loadDistanceCache() {
+    }
+
+    protected function loadInterfaceCache() {
     }
 
     public function flushOnuAjListCache($oltId) {
@@ -225,11 +253,14 @@ foreach (glob('config/snmptemplates/ZTE_*') as $file) {
     }
 }
 
-// Remove optional columns to isolate dispatch. Only the new collector requests IF-MIB.
+// Legacy must ignore all last event columns. Only the new collector requests IF-MIB.
 foreach ($versions as $version) {
     foreach (array('ZTE_C620_GPON', 'ZTE_C620_EPON_ONURX') as $model) {
         $template = rcms_parse_ini_file('config/snmptemplates/' . $model, true);
-        unset($template['misc'], $template['system'], $template['signal']['DISTANCE']);
+        unset($template['misc']['CARDOFFSET'], $template['system'], $template['signal']['DISTANCE']);
+        if ($version === '1') {
+            unset($template['misc']);
+        }
         $signal = $template['signal'];
         $gpon = ($template['onu_reg']['TYPE'] == 'GPON');
         $index = '285278465.1';
@@ -260,6 +291,73 @@ foreach ($versions as $version) {
         if (!class_exists('PonZteLegacy', false) or class_exists('PonZte', false) !== ($version === '1')) {
             throw new Exception('Unexpected ZTE collector selection');
         }
+    }
+}
+// Minimal rendering and database helpers for the real ONU card and map lookup.
+function __($label) {
+    return ($label);
+}
+
+function wf_tag($tag, $close = false) {
+    return ($close ? '</' . $tag . '>' : '<' . $tag . '>');
+}
+
+function wf_img_sized($icon, $title, $size) {
+    return ($icon);
+}
+
+class NyanORM {
+
+    public static $onus = array();
+
+    public function whereRaw($query) {
+    }
+
+    public function getAll() {
+        return (self::$onus);
+    }
+}
+
+$onu = array('oltid' => 1, 'mac' => '02:00:00:00:AA:BB', 'serial' => 'zteg00000001', 'login' => 'test');
+NyanORM::$onus = array($onu);
+$event = 'Power off 2026-01-31 16:10:30';
+foreach (glob('config/snmptemplates/ZTE_*') as $file) {
+    $template = rcms_parse_ini_file($file, true);
+    $key = ($template['onu_reg']['TYPE'] == 'GPON') ? strtoupper($onu['serial']) : strtolower($onu['mac']);
+    $ubillingConfig = new PonHalCheckConfig('1');
+    $poller = new PonHalCheck($template);
+    OLTAttractor::$events = array(1 => array($key => $event), 2 => array($key => 'LOS'));
+    foreach (array(false, true) as $offline) {
+        OLTAttractor::$signals[1] = array($key => $offline ? 'Offline' : -21);
+        $card = $poller->card($onu, $offline);
+        if (strpos($card, $event) === false or (strpos($card, 'offline_icon.png') !== false) !== $offline) {
+            throw new Exception('Incorrect ONU card for ' . $file . ' ' . $card);
+        }
+        $expected = $offline ? array('test' => array('raw' => 'Power off', 'styled' => $event)) : array();
+        if ($poller->getAllONUDeregReasons() !== $expected) {
+            throw new Exception('Incorrect power outage for ' . $file);
+        }
+    }
+    foreach (array(null, '0', 'invalid') as $version) {
+        $ubillingConfig = new PonHalCheckConfig($version);
+        $legacy = new PonHalCheck($template);
+        if (strpos($legacy->card($onu, true), $event) !== false or strpos($legacy->card($onu, false), $event) !== false
+            or $legacy->getAllONUDeregReasons()) {
+            throw new Exception('Stale deregistration after rollback for ' . $file);
+        }
+    }
+    $ubillingConfig = new PonHalCheckConfig('1');
+    OLTAttractor::$events[1] = array();
+    if (strpos($poller->card($onu, true), 'LOS') !== false) {
+        throw new Exception('Deregistration from another OLT for ' . $file);
+    }
+}
+// Other vendors still display their own reasons only when offline.
+OLTAttractor::$events[1] = array($onu['serial'] => 'LOS');
+foreach (array('Huawei-MA-Gpon', 'Huawei-MA58xx-Gpon', 'Eltex-LTP') as $model) {
+    $poller = new PonHalCheck(rcms_parse_ini_file('config/snmptemplates/' . $model, true));
+    if (strpos($poller->card($onu, false), 'LOS') !== false or strpos($poller->card($onu, true), 'LOS') === false) {
+        throw new Exception('Unexpected deregistration display for ' . $model);
     }
 }
 echo "PON HAL checks passed\n";
