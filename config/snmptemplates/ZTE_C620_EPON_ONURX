@@ -17,12 +17,12 @@ DOWNVALUE="No Such Instance currently exists at this OID"
 MACINDEX=".1.3.6.1.4.1.3902.1082.500.30.4.1.7"
 MACVALUE="Hex-STRING:"
 
-;PonZteV2 estimates metres from dot3MpcpRoundTripTime in 16 ns units.
+;IF-MIB collector estimates metres from dot3MpcpRoundTripTime in 16 ns units.
 DISTANCE=".1.3.6.1.4.1.3902.1082.500.31.2.1.1.10"
 DISTUNIT="tq16"
 
 [misc]
-;PonZteV2 current ONU status and last offline event
+;IF-MIB collector current ONU status and last offline event
 EPONSTATUS=".1.3.6.1.4.1.3902.1082.500.30.4.1.17"
 DEREGREASON=".1.3.6.1.4.1.3902.1082.500.30.4.1.27"
 LASTDEREGTIME=".1.3.6.1.4.1.3902.1082.500.30.4.1.26"

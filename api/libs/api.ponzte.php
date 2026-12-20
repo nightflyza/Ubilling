@@ -1,1450 +1,749 @@
 <?php
 
 /**
- * ZTE-like PON devices management
+ * Optional ZTE PON collector with IF-MIB port discovery.
+ *
+ * [signal] ONUINDEXMODE describes SNINDEX or MACINDEX keys.
+ * Use ifindex for ifIndex.onu, olt for OLT-ID.onu or packed for one EPON key.
+ * [misc] FDBMODE describes FDBINDEX keys independently of the ONU table.
+ * ZTE-AN-MAC-MIB uses vlan_first or port_first. Older tables use packed.
  */
-class PonZte {
+class PonZte extends PonBase {
 
-    const DESC_PONTYPE = 1;
-    const DESC_SHELF = 2;
-    const DESC_SLOT = 3;
-    const DESC_OLT = 4;
-    const DESC_ONU = 5;
+    // IF-MIB (RFC 2863)
+    const OID_IFNAME = '.1.3.6.1.2.1.31.1.1.1.1';
+    const OID_IFDESCR = '.1.3.6.1.2.1.2.2.1.2';
 
     /**
-     * Contains current HAL instance OLT parameters
+     * Unique physical paths by shelf-zero OLT ID for legacy ONU tables
      *
      * @var array
      */
-    protected $oltParameters = array();
+    protected $legacyPorts = array();
 
     /**
-     * Array for checking ports count for EPON cards
-     * 
-     * @var array
-     */
-    protected $eponCards = array();
-
-    /**
-     * Array for checking ports count for GPON cards
-     * 
-     * @var array
-     */
-    protected $gponCards = array();
-
-    /**
-     * Contains snmp helper object
-     * 
-     * @var object
-     */
-    protected $snmp;
-
-    /**
-     * Contains OLTData
+     * Shelf numbers by slot from the legacy ZTE card table
      *
-     * @var object
-     */
-    protected $olt = '';
-
-    /**
-     * Contains all OLTs snmp tmplates
-     * 
      * @var array
      */
-    protected $snmpTemplates = array();
+    protected $cardShelves = array();
 
     /**
-     * Contains all OLTs devices with proper snmp config
-     * 
-     * @var array
-     */
-    protected $allOltSnmp = array();
-
-    /**
-     * Contains all olt models
-     * 
-     * @var array
-     */
-    protected $allOltModels = array();
-
-    /**
-     * Contains all OLTs devices
-     * 
-     * @var array
-     */
-    protected $allOltDevices = array();
-
-    /**
-     * Current OLT switch id
-     * 
-     * @var int
-     */
-    protected $oltid = 0;
-
-    /**
-     * Current OLT IP with SNMP port
-     * 
-     * @var string
-     */
-    protected $oltIp = '';
-
-    /**
-     * Current OLT IP with SNMP port
-     * 
-     * @var string
-     */
-    protected $oltFullAddress = '';
-
-    /**
-     * Current OLT snmp community
-     * 
-     * @var string
-     */
-    protected $oltCommunity = '';
-
-    /**
-     * Take only needed SNMP template for current OLT.
-     * 
-     * @var array
-     */
-    protected $currentSnmpTemplate;
-
-    /**
-     * Contains all ONUs MAC addresses.
-     * 
-     * @var array
-     */
-    protected $macIndex = array();
-
-    /**
-     * Contains all signals
-     * 
-     * @var array
-     */
-    protected $sigIndex = array();
-
-    /**
-     * Contains all interface names => ONU ID
-     * 
-     * @var array
-     */
-    protected $intIndex = array();
-
-    /**
-     * Contains FDB
-     * 
-     * @var array
-     */
-    protected $fdbIndex = array();
-
-    /**
-     * Contains type EPON or GPON.
-     * 
-     * @var string
-     */
-    public $ponType = '';
-
-    /**
-     * Contains all serial numbers => index
-     * 
-     * @var array
-     */
-    protected $snIndex = array();
-
-    /**
-     * Contains distances for ONTs
-     * 
-     * @var array
-     */
-    protected $distanceIndex = array();
-
-    /**
-     * Creates new PON poller/parser proto
-     * 
-     * @param array $oltParameters
-     * @param array $snmpTemplates
-     */
-    public function __construct($oltParameters, $snmpTemplates) {
-        $this->oltParameters = $oltParameters;
-
-        //unpacking OLT settings
-        $oltModelId = $this->oltParameters['MODELID'];
-        $oltid = $this->oltParameters['ID'];
-        $oltIp = $this->oltParameters['IP'];
-        $oltCommunity = $this->oltParameters['COMMUNITY'];
-        $oltNoFDBQ = $this->oltParameters['NOFDB'];
-        $ponType = $this->oltParameters['TYPE'];
-
-        //setting some object properties
-        $this->oltid = $oltid;
-        $this->oltCommunity = $oltCommunity;
-        $this->oltIp = $oltIp;
-        $this->oltFullAddress = $oltIp . ':' . PONizer::SNMPPORT;
-        $this->ponType = $ponType;
-
-        $this->initSNMP();
-        $this->initOltAttractor();
-        $this->loadOltDevices();
-        $this->loadOltModels();
-        $this->snmpTemplates = $snmpTemplates;
-        $this->currentSnmpTemplate = $this->snmpTemplates[$oltModelId];
-        $this->eponCards = OnuRegister::allEponCards();
-        $this->gponCards = OnuRegister::allGponCards();
-        if (!isset($this->currentSnmpTemplate['signal']['POLLTYPE'])) {
-            $this->currentSnmpTemplate['signal']['POLLTYPE'] = 'default';
-        }
-        if (!isset($this->currentSnmpTemplate['signal']['SIGNALTYPE'])) {
-            $this->currentSnmpTemplate['signal']['SIGNALTYPE'] = 'OLTRX';
-        }
-    }
-
-    /**
-     * Creates single instance of SNMPHelper object
-     * 
-     * @return void
-     */
-    protected function initSNMP() {
-        $this->snmp = new SNMPHelper();
-    }
-
-    /**
-     * Inits current OLT data abstraction layer for further usage
-     */
-    protected function initOltAttractor() {
-        $this->olt = new OLTAttractor($this->oltParameters['ID']);
-    }
-
-    /**
-     * Loads all available snmp models data into private data property
-     * 
-     * @return void
-     */
-    protected function loadOltModels() {
-        $rawModels = zb_SwitchModelsGetAll();
-        if (!empty($rawModels)) {
-            foreach ($rawModels as $io => $each) {
-                $this->allOltModels[$each['id']]['modelname'] = $each['modelname'];
-                $this->allOltModels[$each['id']]['snmptemplate'] = $each['snmptemplate'];
-                $this->allOltModels[$each['id']]['ports'] = $each['ports'];
-            }
-        }
-    }
-
-    /**
-     * Loads all available devices set as OLT
-     * 
-     * @return void
-     */
-    protected function loadOltDevices() {
-        $query = "SELECT `id`,`ip`,`location`,`snmp`,`modelid` from `switches` WHERE `desc` LIKE '%OLT%';";
-        $raw = simple_queryall($query);
-        if (!empty($raw)) {
-            foreach ($raw as $io => $each) {
-                $this->allOltDevices[$each['id']] = $each['ip'] . ' - ' . $each['location'];
-                if (!empty($each['snmp'])) {
-                    $this->allOltSnmp[$each['id']]['community'] = $each['snmp'];
-                    $this->allOltSnmp[$each['id']]['modelid'] = $each['modelid'];
-                    $this->allOltSnmp[$each['id']]['ip'] = $each['ip'];
-                }
-            }
-        }
-    }
-
-    //wrappers
-
-    /**
-     * Wrapper around $this->snmp->walk method and explodeRows function to get less string length.
-     * 
-     * @param string $oid
-     * 
-     * @return array
-     */
-    protected function snmpwalk($oid) {
-        $data = $this->snmp->walk($this->oltFullAddress, $this->oltCommunity, $oid, PONizer::SNMPCACHE);
-        return (explodeRows(trim($data)));
-    }
-
-    /**
-     * Converts hex to string value
+     * Normalizes EPON MAC addresses and removes empty registration slots.
      *
-     * @param string $hex
-     * @return string
-     */
-    protected function hexToString($hex) {
-        return pack('H*', $hex);
-    }
-
-    /**
-     * Remove oid + dot from string
-     * 
-     * @param string $oid
-     * @param string $str
-     * 
-     * @return string
-     */
-    protected function strRemoveOidWithDot($oid, $str) {
-        return (trim(str_replace($oid . ".", '', $str)));
-    }
-
-    /**
-     * Wrapper around str_replace to make code more pretty
-     * 
-     * @param string $search
-     * @param string $str
-     * 
-     * @return string 
-     */
-    protected function strRemove($search, $str) {
-        return (trim(str_replace($search, '', $str)));
-    }
-
-    //processing functions
-
-    /**
-     * Epon signals preprocessing
-     * 
-     * @return array
-     */
-    protected function signalIndexProcessing() {
-        foreach ($this->sigIndex as $devIndex => &$eachsig) {
-            if ($eachsig == $this->currentSnmpTemplate['signal']['DOWNVALUE']) {
-                $eachsig = 'Offline';
-            }
-            if (isset($this->currentSnmpTemplate['signal']['DOWNVALUE2'])) {
-                if ($eachsig == $this->currentSnmpTemplate['signal']['DOWNVALUE2']) {
-                    $eachsig = 'Offline';
-                }
-            }
-            if (isset($this->currentSnmpTemplate['signal']['DOWNVALUE3'])) {
-                if ($eachsig == $this->currentSnmpTemplate['signal']['DOWNVALUE3']) {
-                    $eachsig = 'Offline';
-                }
-            }
-            if ($eachsig != 'Offline') {
-                $eachsig = str_replace('"', '', $eachsig);
-                if ($this->currentSnmpTemplate['signal']['OFFSETMODE'] == 'div') {
-                    if ($this->currentSnmpTemplate['signal']['OFFSET']) {
-                        $div = $this->currentSnmpTemplate['signal']['OFFSET'];
-                        if ($this->currentSnmpTemplate['signal']['SIGNALTYPE'] == 'ONURX') {
-                            $div = $this->currentSnmpTemplate['signal']['ONURXOFFSET'];
-                            $exploDevIndex = explode('.', $devIndex);
-                            $devIndex = $exploDevIndex[0] . "." . $exploDevIndex[1];
-                            $this->sigIndex[$devIndex] = $eachsig / $div;
-                        }
-                        $eachsig = $eachsig / $div;
-                    }
-                }
-            }
-        }
-    }
-
-    /**
-     * Epon mac indexes preprocessing
-     * 
-     * @return array
+     * @return void
      */
     protected function macIndexEponProcessing() {
-        foreach ($this->macIndex as $devIndex => &$eachmac) {
-            $eachmac = str_replace(' ', ':', $eachmac);
-            $eachmac = strtolower($eachmac);
-        }
-    }
-
-    /**
-     * Serial number indexes preprocessing.
-     * 
-     * @return void
-     */
-    protected function serialIndexGponProcessing() {
-        foreach ($this->snIndex as $devIndex => &$eachSn) {
-            $eachSn = str_replace(' ', ':', $eachSn);
-            $eachSn = strtoupper($eachSn);
-        }
-    }
-
-    /**
-     * Coverts dec value to binary with byte offset.
-     * 
-     * @param int $binary
-     * @param int $uuid (moderatory)
-     * 
-     * @return array()
-     */
-    protected function getDecodeType($binary, $uuid = '') {
-        $match = array();
-        $match2 = array();
-        $dooC6XX = false;
-        switch (strlen($binary)) {
-            case 29:
-                $dooC6XX = true;
-                break;
-            case 30:
-                preg_match("/(\d{4})(\d{3})(\d{4})(\d{3})(\d{8})(\d{8})/", $binary, $match);
-                break;
-            case 31:
-                preg_match("/(\d{4})(\d{4})(\d{4})(\d{3})(\d{8})(\d{8})/", $binary, $match);
-                break;
-            case 32:
-                preg_match("/(\d{4})(\d{4})(\d{5})(\d{3})(\d{8})(\d{8})/", $binary, $match);
-                break;
-        }
-        foreach ($match as &$each) {
-            $each = bindec($each);
-        }
-        if (!empty($match)) {
-            $match[self::DESC_OLT] += 1;
-            switch ($match[self::DESC_PONTYPE]) {
-                case 9:
-                    preg_match("/(\d{4})(\d{4})(\d{4})(\d{4})(\d{8})(\d{8})/", $binary, $match2);
-                    break;
-                case 10:
-                    preg_match("/(\d{4})(\d{4})(\d{4})(\d{4})(\d{8})(\d{8})/", $binary, $match2);
-                    break;
-            }
-            if (isset($match2[self::DESC_PONTYPE])) {
-                foreach ($match2 as &$each) {
-                    $each = bindec($each);
-                }
-                $match2[self::DESC_OLT] += 1;
-                $match = $match2;
-            }
-        }
-        if ($dooC6XX) {
-            // | InterfaceType (4 bits) | Rack (4 bits) | Shelf (8 bits) | Slot (8 bits) | Port (8 bits) |
-            // Оту всю херню для ZTE6XX всіх версій краще було б переробити :(
-            // ensure 32-bit binary (pad to left)
-            $binary = str_pad($binary, 32, '0', STR_PAD_LEFT);
-            preg_match("/(\d{4})(\d{4})(\d{8})(\d{8})(\d{8})/", $binary, $match);
-            foreach ($match as &$each) {
-                $each = bindec($each);
-            }
-            // delete Rack from array
-            array_splice($match, 2,1);
-            // Some fix for next dedode
-            $match[self::DESC_PONTYPE] = 3;
-            // support "285278465.2" or separate args (285278465, 2)
-            // XPON, it's real from OLT
-            // epon_onu-1/2/4:64      Online       complete  4cd7.c889.ac52 1G
-            // epon_onu-1/2/4:65      Online       complete  e067.b336.79fa 1G
-            // epon_onu-1/2/4:66      Online       complete  4cd7.c889.5da6 1G
-            // epon_onu-1/2/4:67      Online       complete  4cd7.c89a.ba80 1G
-            if ($uuid and is_string($uuid) and preg_match('/^(\d+)\.(\d+)$/', $uuid, $match2)) {
-                $base = $match2[1];
-                $onu  = $match2[2];
-                $match[self::DESC_ONU] = (int) $onu;
-            }
-        }
-        return ($match);
-    }
-
-    /**
-     * Coverts dec value to binary with byte offset. For ZTE C6XX/
-     * 
-     * @param int $binary
-     * 
-     * @return array()
-     */
-    protected function getDecodeTypeC6XX($binary) {
-        $match = array();
-        switch (strlen($binary)) {
-            case 29:
-                preg_match("/(\d{4})(\d{9})(\d{8})(\d{8})/", $binary, $match);
-                break;
-        }
-        foreach ($match as &$each) {
-            $each = bindec($each);
-        }
-        return ($match);
-    }
-
-    /**
-     * Converts binary string to human readable format like epon-olt_1/1/10:16
-     * 
-     * @param array $match
-     * @param bool $default
-     * 
-     * @return string
-     */
-    protected function stdDecodeOutput($match, $default = true) {
-        $typeName = array(
-            1 => 'type_olt_virtualIfBER',
-            3 => 'type-onu',
-            8 => 'type-onu',
-            9 => 'type-onu',
-            10 => 'type-onu',
-            12 => 'type-onu'
-        );
-        //rename interface to epon (or gpon if needed)
-        foreach ($typeName as &$name) {
-            if ($this->ponType == 'EPON') {
-                $name = str_replace('type', 'epon', $name);
+        foreach ($this->macIndex as $devIndex => $eachMac) {
+            $mac = strtolower(preg_replace('/\s+/', ':', trim($eachMac)));
+            if ($mac == '' or $mac == '00:00:00:00:00:00' or $mac == 'ff:ff:ff:ff:ff:ff') {
+                unset($this->macIndex[$devIndex]);
             } else {
-                $name = str_replace('type', 'gpon', $name);
+                $this->macIndex[$devIndex] = $mac;
             }
-        }
-
-        if ($default) {
-            return ($typeName[$match[self::DESC_PONTYPE]]
-                . '_'
-                . $match[self::DESC_SHELF]
-                . '/'
-                . $match[self::DESC_SLOT]
-                . '/'
-                . $match[self::DESC_OLT]
-                . ':'
-                . @$match[self::DESC_ONU]
-            );
-        } else {
-            return ($typeName[$match[self::DESC_PONTYPE]]
-                . '_'
-                . $match[self::DESC_SHELF]
-                . '/'
-                . $match[self::DESC_SLOT]
-                . '/'
-                . $match[self::DESC_OLT]
-            );
         }
     }
 
     /**
-     * Converts dec number to gpon interface name. Looks dirty but seems working.
-     * 
-     * @param int $dec
-     * 
-     * @return string
+     * An ONU moved to a different port may still have its old registration.
+     * Only resolve duplicate MACs with exactly one measured signal.
+     *
+     * @return array
      */
-    protected function gponOltInterfaceDecode($dec) {
-        $result = '';
-        $match = array();
-        $binary = decbin((int) $dec);
-        if (strlen($binary) == 29) {
-            preg_match("/(\d{4})(\d{6})(\d{3})(\d{8})(\d{8})/", $binary, $match);
-            foreach ($match as &$each) {
-                $each = bindec($each);
+    protected function resolveEponMacs() {
+        $result = array();
+        $counts = array_count_values($this->macIndex);
+        $measured = array();
+        foreach ($this->macIndex as $index => $mac) {
+            if ($counts[$mac] == 1) {
+                $result[$index] = $mac;
+            } elseif (isset($this->sigIndex[$index]) and is_numeric($this->sigIndex[$index])) {
+                $measured[$mac][] = $index;
             }
-            if ($match[self::DESC_ONU] == 0) {
-                $result = ($this->ponType == 'EPON' ? 'epon-onu_' : 'gpon-onu_') . $match[self::DESC_SHELF] . '/' . $match[self::DESC_SLOT] . '/' . $match[self::DESC_OLT] . ':';
-            } else {
-                $result = ($this->ponType == 'EPON' ? 'epon-onu_' : 'gpon-onu_') . $match[self::DESC_SHELF + 1] . '/' . $match[self::DESC_SLOT + 1] . '/' . $match[self::DESC_OLT + 1] . ':';
+        }
+        foreach ($measured as $mac => $indexes) {
+            if (count($indexes) == 1) {
+                $result[$indexes[0]] = $mac;
             }
         }
         return ($result);
     }
 
     /**
-     * Calculation ZTE epon interfaces indexes.
-     * 
+     * Builds a legacy OLT ID from the slot and port in a physical IF-MIB name.
+     * On C3xx the same number can identify different ports in IF-MIB and 3902.1012.
+     *
+     * @param string $path
+     *
+     * @return int|false
+     */
+    protected function legacyPortIndex($path) {
+        if (strpos($path, ':') !== false) {
+            return (false);
+        }
+        $parts = explode('/', $path);
+        $port = (int) array_pop($parts);
+        $slot = (int) array_pop($parts);
+        if ($slot > 0 and $slot <= 255 and $port > 0 and $port <= 255) {
+            return (0x10000000 | ($slot << 16) | ($port << 8));
+        }
+        return (false);
+    }
+
+    /**
+     * Reads rack.shelf.slot when a legacy PON index omits the shelf.
+     * A slot present in multiple chassis is not enough to identify a port.
+     *
      * @return void
      */
-    protected function intIndexCalcEpon() {
-        $cards = $this->cardsEponCalc();
-        $onu_id_start = 805830912;
-        foreach ($cards as $card) {
-            $onu_id = $onu_id_start + (524288 * ($card - 1));
-            for ($port = 1; $port <= 16; $port++) {
-                $tmp_id = $onu_id;
-                for ($onu_num = 1; $onu_num <= 64; $onu_num++) {
-                    $this->intIndex[$tmp_id] = 'epon-onu_' . $card . "/" . $port . ':' . $onu_num;
-                    $tmp_id += 256;
-                }
-                $onu_id += 65536;
+    protected function loadCardShelves() {
+        if (empty($this->currentSnmpTemplate['misc']['ALLCARDS']) or $this->getOnuIndexMode() == 'ifindex') {
+            return;
+        }
+        $oid = rtrim($this->currentSnmpTemplate['misc']['ALLCARDS'], '.');
+        $pattern = '/^\.?' . preg_quote(ltrim($oid, '.'), '/') . '\.(\d+)\.(\d+)\.(\d+)\s*=\s*(?:STRING:\s*)?"?[A-Z0-9_-]+"?$/iD';
+        $locations = array();
+        foreach ($this->snmpwalk($oid) as $eachRow) {
+            if (preg_match($pattern, trim($eachRow), $match)) {
+                $locations[$match[3]][$match[1] . '.' . $match[2]] = (int) $match[2];
+            }
+        }
+        foreach ($locations as $slot => $shelves) {
+            if (count($shelves) == 1) {
+                $this->cardShelves[$slot] = reset($shelves);
             }
         }
     }
 
     /**
-     * Check out which cards are installed
-     * 
-     * @return array
-     */
-    protected function cardsEponCalc() {
-        $cards = array();
-        if (isset($this->currentSnmpTemplate['misc']['ALLCARDS'])) {
-            $allCards = $this->snmpwalk($this->currentSnmpTemplate['misc']['ALLCARDS']);
-            foreach ($allCards as $io => $value) {
-                $split = explode("=", $value);
-                if (isset($split[1])) {
-                    $oid = $this->strRemoveOidWithDot($this->currentSnmpTemplate['misc']['ALLCARDS'], $split[0]);
-                    $oidParts = explode(".", $oid);
-                    $cardNumber = end($oidParts);
-                    $card = trim(str_replace("STRING:", '', $split[1]));
-                    $card = str_replace('"', '', $card);
-                    if (isset($this->eponCards[$card])) {
-                        $cards[] = $cardNumber;
-                    }
-                }
-            }
-        }
-
-        if (empty($cards)) {
-            if (isset($this->currentSnmpTemplate['misc']['CARDOFFSET'])) {
-                $start = $this->currentSnmpTemplate['misc']['CARDOFFSET'];
-            } else {
-                $start = 1;
-            }
-            for ($card = $start; $card <= 20; $card++) {
-                $cards[] = $card;
-            }
-        }
-        return ($cards);
-    }
-
-    /**
-     * Getting raw snmp interface index => mac onu
-     * 
-     * @return array
-     */
-    protected function macIndexRawCalc() {
-        $macIndex = array();
-        $macIndexTmp = $this->snmpwalk($this->currentSnmpTemplate['signal']['MACINDEX']);
-        foreach ($macIndexTmp as $io => $value) {
-            $value = $this->strRemoveOidWithDot($this->currentSnmpTemplate['signal']['MACINDEX'], $value);
-            $value = $this->strRemove($this->currentSnmpTemplate['signal']['MACVALUE'], $value);
-            $macIndex[$io] = $value;
-        }
-        return ($macIndex);
-    }
-
-    /**
-     * Prettyfying result of macIndexRawCalc
-     * 
+     * Reads one IF-MIB column without replacing previously resolved names.
+     *
+     * @param string $oid
+     *
      * @return void
      */
-    protected function macIndexCalc() {
-        $macIndexRaw = $this->macIndexRawCalc();
-        if (!empty($macIndexRaw)) {
-            foreach ($macIndexRaw as $rawIo => $rawEach) {
-                $explodeIndex = explode('=', $rawEach);
-                if (isset($explodeIndex[1])) {
-                    $naturalIndex = trim($explodeIndex[0]);
-                    $naturalMac = trim($explodeIndex[1]);
-                    $this->macIndex[$naturalIndex] = $naturalMac;
-                }
+    protected function readInterfaceNames($oid) {
+        $prefix = ltrim($oid, '.') . '.';
+        $rows = $this->snmpwalk($oid);
+        foreach ($rows as $eachRow) {
+            $parts = explode('=', $eachRow, 2);
+            $key = ltrim(trim($parts[0]), '.');
+            if (!isset($parts[1]) or strpos($key, $prefix) !== 0) {
+                continue;
+            }
+            $index = substr($key, strlen($prefix));
+            if (isset($this->intIndex[$index]) or !preg_match('/^[1-9][0-9]{0,9}$/D', $index)) {
+                continue;
+            }
+            $name = trim(preg_replace('/^STRING:\s*/i', '', trim($parts[1])), '" ');
+            $path = $this->parseInterfaceName($name);
+            if ($path === false) {
+                continue;
+            }
+            $this->intIndex[$index] = $path;
+            $legacyIndex = $this->legacyPortIndex($path);
+            if ($legacyIndex === false) {
+                continue;
+            }
+            if (!isset($this->legacyPorts[$legacyIndex])) {
+                $this->legacyPorts[$legacyIndex] = $path;
+            } elseif ($this->legacyPorts[$legacyIndex] !== $path) {
+                // The ONU key alone cannot distinguish two shelves.
+                $this->legacyPorts[$legacyIndex] = false;
             }
         }
     }
 
     /**
-     * Getting signals => snmp interface id.
-     * 
-     * @param array $data
-     * 
-     * @return array
-     */
-    protected function sigIndexCalc($data) {
-        $sigIndexTmp = array();
-        if ($this->currentSnmpTemplate['signal']['SIGNALTYPE'] == 'ONURX') {
-            $oid = $this->currentSnmpTemplate['signal']['ONURXINDEX'];
-        } else {
-            $oid = $this->currentSnmpTemplate['signal']['SIGINDEX'];
-        }
-        if (!empty($data)) {
-            if ($this->currentSnmpTemplate['signal']['POLLTYPE'] == 'default') {
-                foreach ($data as $ioIndex => $eachVal) {
-                    $tmpSig = $this->snmpwalk($oid . $ioIndex);
-                    $sigIndex = $this->strRemove($this->currentSnmpTemplate['signal']['SIGVALUE'], $tmpSig[0]);
-                    $sigIndex = $this->strRemove($oid, $sigIndex);
-                    $explodeSig = explode('=', $sigIndex);
-                    $naturalIndex = trim($explodeSig[0]);
-                    if (isset($explodeSig[1])) {
-                        $naturalSig = trim($explodeSig[1]);
-                        $trueIndex = $naturalIndex;
-                        if ($this->currentSnmpTemplate['signal']['SIGNALTYPE'] == 'ONURX') {
-                            $splitIndex = explode(".", $naturalIndex);
-                            $trueIndex = $splitIndex[0] . "." . $splitIndex[1];
-                            if ($naturalSig != 65535) {
-                                if ($naturalSig <= 30000) {
-                                    $naturalSig = $naturalSig * 0.002 - 30;
-                                }
-                                if ($naturalSig > 30000) {
-                                    $naturalSig = ($naturalSig - 65535) * 0.002 - 30;
-                                }
-                            }
-                        }
-                        $sigIndexTmp[$trueIndex] = $naturalSig;
-                    }
-                }
-            }
-            if ($this->currentSnmpTemplate['signal']['POLLTYPE'] == 'fast') {
-                $oid = substr($oid, 0, -1);
-                $tmpSig = $this->snmpwalk($oid);
-                foreach ($tmpSig as $eachSig) {
-                    $sigIndex = $this->strRemove($this->currentSnmpTemplate['signal']['SIGVALUE'], $eachSig);
-                    $sigIndex = $this->strRemoveOidWithDot($oid, $sigIndex);
-                    $explodeSig = explode('=', $sigIndex);
-                    $naturalIndex = trim($explodeSig[0]);
-                    if (isset($explodeSig[1])) {
-                        $naturalSig = trim($explodeSig[1]);
-                        $trueIndex = $naturalIndex;
-                        if ($this->currentSnmpTemplate['signal']['SIGNALTYPE'] == 'ONURX') {
-                            $splitIndex = explode(".", $naturalIndex);
-                            $trueIndex = $splitIndex[0] . "." . $splitIndex[1];
-                            if ($naturalSig != 65535) {
-                                if ($naturalSig <= 30000) {
-                                    $naturalSig = $naturalSig * 0.002 - 30;
-                                }
-                                if ($naturalSig > 30000) {
-                                    $naturalSig = ($naturalSig - 65535) * 0.002 - 30;
-                                }
-                            }
-                        }
-                        $sigIndexTmp[$trueIndex] = $naturalSig;
-                    }
-                }
-            }
-        }
-        unset($this->sigIndex);
-        $this->sigIndex = $sigIndexTmp;
-    }
-
-    /**
-     * Getting FDB
-     * 
+     * Loads PON paths from IF-MIB. Some releases only provide ifDescr.
+     *
+     * @param array $onus
+     *
      * @return void
      */
-    protected function fdbCalc() {
-        $this->fdbIndex = $this->snmpwalk($this->currentSnmpTemplate['misc']['FDBINDEX']);
-        foreach ($this->fdbIndex as $id => &$value) {
-            $value = $this->strRemoveOidWithDot($this->currentSnmpTemplate['misc']['FDBINDEX'], $value);
+    protected function loadInterfaceNames($onus) {
+        $this->intIndex = array();
+        $this->legacyPorts = array();
+        $this->cardShelves = array();
+        if (empty($onus)) {
+            return;
         }
+
+        $nameOid = self::OID_IFNAME;
+        if (!empty($this->currentSnmpTemplate['misc']['INTERFACENAME'])) {
+            $nameOid = $this->currentSnmpTemplate['misc']['INTERFACENAME'];
+        } elseif (!empty($this->currentSnmpTemplate['onu_reg']['INTERFACENAME'])) {
+            $nameOid = $this->currentSnmpTemplate['onu_reg']['INTERFACENAME'];
+        }
+
+        $nameOid = '.' . trim($nameOid, '.');
+        $oids = array_unique(array($nameOid, self::OID_IFNAME, self::OID_IFDESCR));
+        foreach ($oids as $oid) {
+            $this->readInterfaceNames($oid);
+
+            // Do not walk another column when the current one covers all ONUs.
+            $complete = true;
+            foreach ($onus as $index => $eachOnu) {
+                if (!$this->interfaceDecode($index, true)) {
+                    $complete = false;
+                    break;
+                }
+            }
+            if ($complete) {
+                return;
+            }
+        }
+        $this->loadCardShelves();
     }
 
     /**
-     * 
-     * Function for fixing fucking zte interfaces snmp id.
-     * 
-     * @param int $uuid
+     * Accepts ZTE names such as gpon_1/3/1, gpon-olt_1/3/1 and epon_onu-1/2/4:65.
+     * Keep OLT paths separate from ONU paths and ignore unrelated interfaces.
+     *
+     * @param string $name
+     *
+     * @return string|false
+     */
+    protected function parseInterfaceName($name) {
+        $type = ($this->ponType == 'EPON') ? '(?:10g)?epon' : '(?:xgs?-?|g)pon';
+        $pattern = '~^(?:' . $type . '|xpon)(?:[-_](olt|onu))?[-_ ]?((?:[0-9]+/){1,3}[1-9][0-9]*)(:[1-9][0-9]*)?$~iD';
+        if (preg_match($pattern, $name, $match)) {
+            $role = strtolower($match[1]);
+            if (isset($match[3]) and $role != 'olt') {
+                return ($match[2] . $match[3]);
+            }
+            if (!isset($match[3]) and $role != 'onu') {
+                return ($match[2]);
+            }
+        }
+        return (false);
+    }
+
+    /**
+     * Returns the key format of the SNINDEX or MACINDEX table.
+     * Older templates only specify the OLT family and PON type.
      *
      * @return string
      */
-    protected function interfaceDecode($uuid) {
-        $binary = decbin((int) $uuid);
-        $match = $this->getDecodeType($binary, $uuid);
-        if (!empty($match) and isset($match[self::DESC_PONTYPE])) {
-            switch ($match[self::DESC_PONTYPE]) {
-                case 1:
-                    return ($this->stdDecodeOutput($match, false));
-                case 3:
-                    return ($this->stdDecodeOutput($match));
-                case 6:
-                    return ($match[self::DESC_SHELF] . '/' . $match[self::DESC_SLOT] . '/');
-                case 8:
-                    $match[self::DESC_SLOT] += $this->currentSnmpTemplate['misc']['CARDOFFSET'];
-                    $match[self::DESC_ONU] += 1;
-                    return ($this->stdDecodeOutput($match));
-                case 9:
-                    // ZTE C300 EPON: slot number is encoded across shelf+slot fields
-                    if (isset($this->currentSnmpTemplate['define']['DEVICE']) and $this->currentSnmpTemplate['define']['DEVICE'] == 'ZTE 300') {
-                        $match[self::DESC_SLOT] += ($match[self::DESC_SHELF] * 16);
-                        $match[self::DESC_SHELF] = 0;
-                    }
-                    return ($this->stdDecodeOutput($match));
-                case 10:
-                    $match[self::DESC_SLOT] += 1;
-                    $match[self::DESC_ONU] += 1;
-                    return ($this->stdDecodeOutput($match));
-                case 12:
-                    return ($this->stdDecodeOutput($match));
-            }
+    protected function getOnuIndexMode() {
+        if (!empty($this->currentSnmpTemplate['signal']['ONUINDEXMODE'])) {
+            return ($this->currentSnmpTemplate['signal']['ONUINDEXMODE']);
         }
-        return FALSE;
+        if (isset($this->currentSnmpTemplate['onu_reg']['VERSION']) and $this->currentSnmpTemplate['onu_reg']['VERSION'] == 'C6XX') {
+            return ('ifindex');
+        }
+        return ($this->ponType == 'EPON' ? 'packed' : 'olt');
     }
 
     /**
-     * Preprocessing serial index array with removing unneded substrings.
-     * 
-     * @return void
+     * Checks for the legacy GPON OLT ID followed by the ONU number.
+     *
+     * @return bool
      */
-    protected function snIndexProcess() {
-        $oid = $this->currentSnmpTemplate['signal']['SNINDEX'];
-        $forceHex = false;
-        if (isset($this->currentSnmpTemplate['signal']['SNFORCEHEXMODE']) and $this->currentSnmpTemplate['signal']['SNFORCEHEXMODE']) {
-            $forceHex = true;
-            $this->snmp->setWalkOptions(' -Ox');
+    protected function isLegacyGpon() {
+        return ($this->ponType == 'GPON' and $this->getOnuIndexMode() == 'olt');
+    }
+
+    /**
+     * Converts a ZTE-AN-TC-MIB PON channel (type 5) to its physical port (type 1).
+     * The original channel index stays in the ONU cache and forwarding table.
+     *
+     * @param int $index
+     *
+     * @return int
+     */
+    protected function channelPortIndex($index) {
+        $rack = ($index >> 24) & 15;
+        $shelf = ($index >> 20) & 15;
+        $slot = ($index >> 14) & 63;
+        $port = ($index >> 8) & 63;
+        return (0x10000000 | ($rack << 24) | ($shelf << 16) | ($slot << 8) | $port);
+    }
+
+    /**
+     * Decodes the port part of an ifIndex.onuId pair.
+     * ZXGPON-SERVICE-MIB uses a different OLT ID with a reserved low byte.
+     *
+     * @param int $index
+     *
+     * @return string|false
+     */
+    protected function physicalPortDecode($index) {
+        $type = $index >> 28;
+        if ($type != 1) {
+            return (false);
         }
-        if (isset($this->currentSnmpTemplate['signal']['SNINDEXFIX']) and $this->currentSnmpTemplate['signal']['SNINDEXFIX']) {
-            $data = $this->snmp->walk($this->oltFullAddress, $this->oltCommunity, $oid, PONizer::SNMPCACHE);
-            // try to split multiline STRING values into one row
-            $this->snIndex = preg_split('/\r?\n(?=' . preg_quote($oid, '/') . ')/', trim($data));
+        if ($this->isLegacyGpon()) {
+            // zxGponMgmtPonOltId (3902.1012): type, shelf, slot, port, zero
+            if (($index & 255) != 0) {
+                return (false);
+            }
+            $shelf = ($index >> 24) & 15;
+            $slot = ($index >> 16) & 255;
+            $port = ($index >> 8) & 255;
+            if (!$shelf and isset($this->cardShelves[$slot])) {
+                $shelf = $this->cardShelves[$slot];
+            }
         } else {
-            $this->snIndex = $this->snmpwalk($oid); // broken for multiline STRING values
+            // ifIndex (3902.1082): type, rack, shelf, slot, port
+            $shelf = ($index >> 16) & 255;
+            $slot = ($index >> 8) & 255;
+            $port = $index & 255;
         }
-        if ($forceHex) {
-            $this->snmp->setWalkOptions('');
+
+        if ($slot and $port) {
+            return ($shelf . '/' . $slot . '/' . $port);
         }
-        foreach ($this->snIndex as $io => &$value) {
-            $value = $this->strRemove($this->currentSnmpTemplate['signal']['SNVALUE'], $value);
-            $value = $this->strRemoveOidWithDot($oid, $value);
-            $value = trim($value);
-        }
+        return (false);
     }
 
     /**
-     * Preproccess distances indexes.
-     * 
-     * @return void
-     */
-    protected function distanceIndexProcess() {
-        if ($this->currentSnmpTemplate['signal']['POLLTYPE'] == 'default') {
-            foreach ($this->snIndex as $ioIndex => $eachSn) {
-                $tmpDist = $this->snmpwalk($this->currentSnmpTemplate['signal']['DISTANCE'] . '.' . $ioIndex);
-                $distIndex = $this->strRemoveOidWithDot($this->currentSnmpTemplate['signal']['DISTANCE'], $tmpDist[0]);
-                $distIndex = $this->strRemove($this->currentSnmpTemplate['signal']['DISTVALUE'], $distIndex);
-                $explodeDist = explode('=', $distIndex);
-                $naturalIndex = trim($explodeDist[0]);
-                if (isset($explodeDist[1])) {
-                    $naturalDist = trim($explodeDist[1]);
-                    $this->distanceIndex[$naturalIndex] = $naturalDist;
-                }
-            }
-        }
-        if ($this->currentSnmpTemplate['signal']['POLLTYPE'] == 'fast') {
-            $tmpDist = $this->snmpwalk($this->currentSnmpTemplate['signal']['DISTANCE']);
-            foreach ($tmpDist as $eachDist) {
-                $distIndex = $this->strRemoveOidWithDot($this->currentSnmpTemplate['signal']['DISTANCE'], $eachDist);
-                $distIndex = $this->strRemove($this->currentSnmpTemplate['signal']['DISTVALUE'], $distIndex);
-                $explodeDist = explode('=', $distIndex);
-                $naturalIndex = trim($explodeDist[0]);
-                if (isset($explodeDist[1])) {
-                    $naturalDist = trim($explodeDist[1]);
-                    $this->distanceIndex[$naturalIndex] = $naturalDist;
-                }
-            }
-        }
-    }
-
-    //parser functions
-
-    /**
-     * Parses & stores in cache ZTE OLT ONU ID
+     * Decodes a single packed ONU index from legacy ZTE EPON and FDB tables.
+     * The two 16-bit halves also fit on 32-bit PHP for unsigned SNMP indexes.
      *
-     * @return void
-     */
-    protected function onuidParseEpon() {
-        $macTmp = array();
-
-        foreach ($this->macIndex as $ioIndex => $eachMac) {
-            $eachMac = strtolower($eachMac);
-            $eachMac = str_replace(" ", ":", $eachMac);
-            $macTmp[$ioIndex] = $eachMac;
-        }
-        $this->olt->writeOnuCache($macTmp);
-    }
-
-    /**
-     * Parsing and validating input array. Getting hex from dec values.
-     * 
-     * @param array $decParts
-     * 
-     * @return array
-     */
-    protected function macPartParse($decParts) {
-        $macPart = array();
-        if (isset($decParts[1])) {
-            for ($i = 2; $i <= 7; $i++) {
-                $macPart[] = dechex($decParts[$i]);
-            }
-            foreach ($macPart as &$eachPart) {
-                if (strlen($eachPart) < 2) {
-                    $eachPart = '0' . $eachPart;
-                }
-            }
-        }
-        return ($macPart);
-    }
-
-    /**
-     * Parses & stores in cache OLT ONU interfaces
+     * @param string $index
+     * @param bool $namesOnly
      *
-     * @return void
+     * @return string|false
      */
-    protected function fdbParseEpon() {
-        $counter = 1;
-        $fdbTmp = array();
-        $macTmp = array();
-        $result = array();
-        //fdb index preprocessing
-        if ((!empty($this->fdbIndex)) and (!empty($this->macIndex))) {
-            foreach ($this->fdbIndex as $io => $eachfdb) {
-                $line = explode('=', $eachfdb);
-                $devOid = trim($line[0]);
-                $decParts = explode('.', $devOid);
-                if ($this->currentSnmpTemplate['onu_reg']['VERSION'] == 'C6XX') {
-                    $fdbTmp += $this->fdbParseC6XX($line, $decParts, $counter);
-                    $counter++;
-                } else {
-                    $devIndex = trim($decParts[0]);
-                    $interfaceName = $this->interfaceDecode($devIndex);
-                    if ($interfaceName) {
-                        if (isset($decParts[1])) {
-                            $fdbVlan = trim($decParts[1]);
-                            $fdbMac = implode(':', $this->macPartParse($decParts));
-                            $fdbTmp[$interfaceName][$counter]['mac'] = $fdbMac;
-                            $fdbTmp[$interfaceName][$counter]['vlan'] = $fdbVlan;
-                            $counter++;
-                        }
+    protected function packedOnuDecode($index, $namesOnly = false) {
+        if (isset($this->intIndex[$index])) {
+            $path = $this->intIndex[$index];
+            if (strpos($path, ':') !== false) {
+                return (strtolower($this->ponType) . '-onu_' . $path);
+            }
+            return (false);
+        }
+        if ($index > 4294967295) {
+            return (false);
+        }
+        $high = (int) floor($index / 65536);
+        $low = (int) fmod($index, 65536);
+        $type = $high >> 12;
+        $shelf = ($high >> 8) & 15;
+        $slot = ($high >> 3) & 31;
+        $port = ($high & 7) + 1;
+        $onu = $low >> 8;
+
+        // Legacy 30- and 31-bit keys use a shorter shelf and a four-bit slot.
+        // Keep the ETGO (0x3) layout separate so slot 16 is not a shelf bit.
+        if ($type == 2) {
+            $type = $high >> 10;
+            $shelf = ($high >> 7) & 7;
+            $slot = ($high >> 3) & 15;
+        } elseif ($type >= 4 and $type <= 6) {
+            $type = $high >> 11;
+            $shelf = ($high >> 7) & 15;
+            $slot = ($high >> 3) & 15;
+        }
+
+        switch ($type) {
+            case 3:
+                // ETGO: five slot bits, three zero-based port bits.
+                if (($low & 255) != 0) {
+                    return (false);
+                }
+                break;
+            case 12:
+                // Older packed indexes with a three-bit port number.
+                break;
+            case 8:
+                $offset = isset($this->currentSnmpTemplate['misc']['CARDOFFSET']) ? (int) $this->currentSnmpTemplate['misc']['CARDOFFSET'] : 1;
+                $slot += $offset;
+                $onu++;
+                break;
+            case 9:
+            case 10:
+                if ($high >= 0x8000) {
+                    $slot = ($high >> 4) & 15;
+                    $port = ($high & 15) + 1;
+                }
+                if ($type == 10) {
+                    $slot++;
+                    $onu++;
+                } elseif ($high >= 0x8000) {
+                    // On the C300 the slot extends into the shelf field.
+                    $wideSlot = ($high >> 4) & 255;
+                    $oltIndex = 0x10000000 | ($wideSlot << 16) | ($port << 8);
+                    $device = isset($this->currentSnmpTemplate['define']['DEVICE']) ? $this->currentSnmpTemplate['define']['DEVICE'] : '';
+                    if ($device == 'ZTE 300' or isset($this->snIndex[$oltIndex . '.' . $onu])
+                        or !empty($this->legacyPorts[$oltIndex]) or isset($this->cardShelves[$wideSlot])) {
+                        $slot = $wideSlot;
+                        $shelf = 0;
                     }
                 }
+                break;
+            default:
+                return (false);
+        }
+
+        if (!$slot or !$onu) {
+            return (false);
+        }
+
+        // The legacy GPON serial table and the FDB use different indexes.
+        $portIndex = (1 << 28) | ($shelf << 24) | ($slot << 16) | ($port << 8);
+        if (!empty($this->legacyPorts[$portIndex])) {
+            $path = $this->legacyPorts[$portIndex];
+        } elseif ($namesOnly) {
+            return (false);
+        } elseif (!$shelf and isset($this->cardShelves[$slot])) {
+            $path = $this->cardShelves[$slot] . '/' . $slot . '/' . $port;
+        } elseif ($type == 3 and !$shelf and $this->ponType == 'EPON') {
+            // Preserve the two-part port names used by the old EPON collector.
+            $path = $slot . '/' . $port;
+        } else {
+            $path = $shelf . '/' . $slot . '/' . $port;
+        }
+        return (strtolower($this->ponType) . '-onu_' . $path . ':' . $onu);
+    }
+
+    /**
+     * Resolves an ONU index to a single Ubilling interface name.
+     *
+     * @param string $index
+     * @param bool $namesOnly
+     *
+     * @return string|false
+     */
+    protected function interfaceDecode($index, $namesOnly = false) {
+        if (!preg_match('/^([1-9][0-9]{0,9})(?:\.([1-9][0-9]{0,3}))?$/D', $index, $parts) or $parts[1] > 4294967295) {
+            return (false);
+        }
+        $base = $parts[1];
+        if (!isset($parts[2])) {
+            // Only the old EPON MAC table uses a single packed index.
+            if ($this->ponType == 'EPON' and $this->getOnuIndexMode() == 'packed') {
+                return ($this->packedOnuDecode($base, $namesOnly));
             }
-            //mac index preprocessing
-            foreach ($this->macIndex as $devIndex => $eachMac) {
-                if ($this->interfaceDecode($devIndex)) {
-                    $macTmp[$this->interfaceDecode($devIndex)] = $eachMac;
+            return (false);
+        }
+
+        // The second component is an ONU ID, never a byte of ifIndex.
+        if ($this->isLegacyGpon()) {
+            $path = isset($this->legacyPorts[$base]) ? $this->legacyPorts[$base] : false;
+        } else {
+            // Combo boards may only advertise the parent port in IF-MIB.
+            if (!isset($this->intIndex[$base]) and ($base >> 28) == 5) {
+                $base = $this->channelPortIndex($base);
+            }
+            $path = isset($this->intIndex[$base]) ? $this->intIndex[$base] : false;
+        }
+        if ($path === false and !$namesOnly) {
+            $path = $this->physicalPortDecode((int) $base);
+        }
+        if (!$path or strpos($path, ':') !== false or $parts[2] > 2047) {
+            return (false);
+        }
+        return (strtolower($this->ponType) . '-onu_' . $path . ':' . $parts[2]);
+    }
+
+    /**
+     * Returns a MAC address from the last six decimal OID components.
+     *
+     * @param array $parts
+     *
+     * @return string|false
+     */
+    protected function macPartParse($parts) {
+        $octets = array_slice($parts, -6);
+        foreach ($octets as $key => $value) {
+            if ($value > 255) {
+                return (false);
+            }
+            $octets[$key] = sprintf('%02x', $value);
+        }
+        return (implode(':', $octets));
+    }
+
+    /**
+     * Returns the ONU key from a ZTE-AN-MAC-MIB forwarding entry.
+     *
+     * @param string $portIndex
+     * @param string $subIndex
+     *
+     * @return string|false
+     */
+    protected function fdbOnuIndex($portIndex, $subIndex) {
+        // ZTE-AN-TC-MIB, ZxAnSubIfIndex: type (5), ONU (11), service (16).
+        $type = $subIndex >> 27;
+        $onu = ($subIndex >> 16) & 2047;
+        if ($type >= 1 and $type <= 5 and $onu) {
+            // C320 v2 can use the AN forwarding table with legacy serial numbers.
+            if ($this->isLegacyGpon()) {
+                if (isset($this->intIndex[$portIndex])) {
+                    $path = $this->intIndex[$portIndex];
+                    $portIndex = $this->legacyPortIndex($path);
+                    if (empty($this->legacyPorts[$portIndex]) or $this->legacyPorts[$portIndex] !== $path) {
+                        return (false);
+                    }
+                } elseif (($portIndex >> 16) == 0x1101) {
+                    // First AN rack and shelf without IF-MIB.
+                    $portIndex = 0x10000000 | (($portIndex & 65535) << 8);
+                } else {
+                    // An unknown ifIndex may coincide with an unrelated OLT ID.
+                    return (false);
                 }
             }
+            return ($portIndex . '.' . $onu);
+        }
+        return (false);
+    }
 
-            $realData = array_intersect_key($macTmp, $fdbTmp);
-
-            //storing results
-            foreach ($realData as $devId => $eachMac) {
-                $result[$macTmp[$devId]] = $fdbTmp[$devId];
+    /**
+     * Matches forwarding entries to the same ONU indexes used for interfaces.
+     *
+     * @param array $onus
+     * @param array $byInterface
+     *
+     * @return void
+     */
+    protected function fdbParse($onus, $byInterface) {
+        $result = array();
+        $counter = 1;
+        $mode = isset($this->currentSnmpTemplate['misc']['FDBMODE']) ? $this->currentSnmpTemplate['misc']['FDBMODE'] : 'auto';
+        foreach ($this->fdbIndex as $eachRow) {
+            $line = explode('=', $eachRow, 2);
+            $key = trim($line[0]);
+            if (!isset($line[1]) or !preg_match('/^[0-9]{1,10}(?:\.[0-9]{1,10})+$/D', $key)) {
+                continue;
             }
+            $parts = explode('.', $key);
+            $size = count($parts);
+            // Older templates omit FDBMODE. Their table keys have different lengths.
+            if (($mode == 'vlan_first' or $mode == 'auto') and ($size == 10 or $size == 3 or $size == 4)) {
+                // zxAnMacFwdVlanMacEntry: VLAN, ifIndex, subIfIndex, status, MAC
+                $index = $this->fdbOnuIndex($parts[1], $parts[2]);
+                $vlan = $parts[0];
+                if ($size == 10) {
+                    // Printable MACs can be returned as STRING instead of Hex-STRING.
+                    $mac = $this->macPartParse($parts);
+                } else {
+                    $mac = trim(str_replace('Hex-STRING:', '', $line[1]));
+                    $mac = strtolower(preg_replace('/\s+/', ':', $mac));
+                }
+            } elseif (($mode == 'port_first' or $mode == 'auto') and $size == 9) {
+                // zxAnMacFwdEntry: the template already includes dynamic(1).
+                $index = $this->fdbOnuIndex($parts[0], $parts[1]);
+                $vlan = $parts[2];
+                $mac = $this->macPartParse($parts);
+            } elseif (($mode == 'packed' or $mode == 'auto') and $size == 8) {
+                // Legacy rows contain a packed ONU index, VLAN and six MAC octets.
+                $index = $parts[0];
+                $vlan = $parts[1];
+                $mac = $this->macPartParse($parts);
+            } else {
+                continue;
+            }
+
+            if (!$index or $vlan > 4095 or !preg_match('/^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/D', $mac)) {
+                continue;
+            }
+            if (isset($onus[$index])) {
+                $identifier = $onus[$index];
+            } elseif (strpos($index, '.') === false) {
+                $interface = $this->packedOnuDecode($index);
+                if (!$interface or !isset($byInterface[$interface])) {
+                    continue;
+                }
+                $identifier = $byInterface[$interface];
+            } else {
+                continue;
+            }
+            $result[$identifier][$counter]['mac'] = $mac;
+            $result[$identifier][$counter]['vlan'] = $vlan;
+            $counter++;
         }
         $this->olt->writeFdb($result);
     }
 
     /**
-     * Parses & stores in cache ZTE OLT ONU interfaces
+     * Stores ZTE interface names, ONU identifiers and forwarding entries.
+     *
+     * @param array $onus
      *
      * @return void
      */
-    protected function interfaceParseEpon() {
-        $result = array();
-
-        foreach ($this->macIndex as $ioIndex => $eachMac) {
-            if (isset($this->intIndex[$ioIndex])) {
-                $eachMac = strtolower($eachMac);
-                $eachMac = str_replace(" ", ":", $eachMac);
-                $interface = $this->intIndex[$ioIndex];
-                $result[$eachMac] = $interface;
-            } elseif ($this->interfaceDecode($ioIndex)) {
-                $eachMac = strtolower($eachMac);
-                $eachMac = str_replace(" ", ":", $eachMac);
-                $result[$eachMac] = $this->interfaceDecode($ioIndex);
-            }
-        }
-        $this->olt->writeInterfaces($result);
-    }
-
-    /**
-     * Performs signal preprocessing for sig/mac index arrays and stores it into cache for ZTE OLT
-     *
-     * @return void
-     */
-    protected function signalParseEpon() {
-        $result = array();
-        if ((!empty($this->sigIndex)) and (!empty($this->macIndex))) {
-            $this->signalIndexProcessing();
-            $this->macIndexEponProcessing();
-            $realData = array_intersect_key($this->macIndex, $this->sigIndex);
-
-            foreach ($realData as $devId => $io) {
-                $result[$this->macIndex[$devId]] = $this->sigIndex[$devId];
-                $tmpSig = $this->sigIndex[$devId];
-                if ($this->sigIndex[$devId] == 'Offline') {
-                    $tmpSig = -9000;
-                }
-
-                $this->olt->writeSignalHistory($this->macIndex[$devId], $tmpSig);
-            }
-        }
-        $this->olt->writeSignals($result);
-    }
-
-    /**
-     * Performs signal preprocessing for sig/sn index arrays and stores it into cache for ZTE OLT
-     *
-     * @return void
-     */
-    protected function signalParseGpon() {
-
-        $result = array();
-        $curDate = curdatetime();
-
-        //signal index preprocessing
-        if ((!empty($this->sigIndex)) and (!empty($this->snIndex))) {
-            $this->signalIndexProcessing();
-            $this->serialIndexGponProcessing();
-            $realData = array_intersect_key($this->snIndex, $this->sigIndex);
-
-            //storing results
-            foreach ($realData as $devId => $eachSn) {
-                $result[$this->snIndex[$devId]] = $this->sigIndex[$devId];
-                $tmpSig = $this->sigIndex[$devId];
-                if ($tmpSig == 'Offline') {
-                    $tmpSig = -9000;
-                }
-                //signal history filling
-                $this->olt->writeSignalHistory($this->snIndex[$devId], $tmpSig);
-            }
-        }
-        $this->olt->writeSignals($result);
-    }
-
-    /**
-     * Parsing distance for ZTE/Huawei GPON 
-     * 
-     * @return void
-     */
-    protected function distanceParseGpon() {
-        $result = array();
-
-        //distance index preprocessing
-        if (!empty($this->distanceIndex) and !empty($this->snIndex)) {
-            $realData = array_intersect_key($this->snIndex, $this->distanceIndex);
-            foreach ($realData as $io => $eachsn) {
-                $result[$this->snIndex[$io]] = $this->distanceIndex[$io];
-            }
-        }
-        $this->olt->writeDistances($result);
-    }
-
-    /**
-    * Parses FDB, VLAN, Interface for ZTE C6XX series
-    * 
-    * @param array $line
-    * @param array $decParts
-    * @param int $counter
-    * 
-    * @return array
-    */
-    protected function fdbParseC6XX(array $line, $decParts, $counter = 1) {
-        $result = array();
-        if (!empty($line) and !empty($decParts)) {
-            if (isset($decParts[2]) and trim($decParts[2]) != 0) {
-                $vportIndex = trim($decParts[1]);
-                $devIndex = trim($decParts[2]);
-                $interfaceVport = $this->gponOltInterfaceDecode($vportIndex);
-                /*
-                // It's real data from OLT
-                // c025.2fac.ff3c   3701   Dynamic   vport-1/3/1.5:1
-                $interfaceVport =  str_replace('gpon-onu_', 'vport-', $this->gponOltInterfaceDecode($vportIndex));
-                $interfaceVport =  str_replace(':', '.', $interfaceVport);
-                $interfaceVportDecode = $this->getDecodeTypeC6XX(decbin((int) $devIndex));
-                $interfaceName = $interfaceVport . $interfaceVportDecode[3] . ':' . $interfaceVportDecode[4];
-                $interfaceVportDecode = $this->getDecodeTypeC6XX(decbin((int) $devIndex));
-                $interfaceName = $interfaceVport . $interfaceVportDecode[3] . ':' . $interfaceVportDecode[4];
-                */
-                $interfaceVportDecode = $this->getDecodeTypeC6XX(decbin((int) $devIndex));
-                $interfaceName = $interfaceVport . $interfaceVportDecode[2];
-
-                if ($interfaceName) {
-                    if (isset($decParts[0])) {
-                        $fdbVlan = trim($decParts[0]);
-                        $fdbMac = trim(str_replace('Hex-STRING:', '', $line[1]));
-                        $fdbMac = strtolower(str_replace(' ', ':', $fdbMac));
-                        $result[$interfaceName][$counter]['mac'] = $fdbMac;
-                        $result[$interfaceName][$counter]['vlan'] = $fdbVlan;
-                    }
-                }
-            }
-        }
-        return $result;
-    }
-
-    /**
-    * Parses & stores in cache OLT ONU interfaces
-    *
-    * @return void
-    */
-    protected function fdbParseGpon() {
-        $counter = 1;
-        $fdbTmp = array();
-        $snTmp = array();
-        $result = array();
-        //fdb index preprocessing
-        if ((!empty($this->fdbIndex)) and (!empty($this->snIndex))) {
-            foreach ($this->fdbIndex as $io => $eachfdb) {
-                $line = explode('=', $eachfdb);
-                $devOid = trim($line[0]);
-                $decParts = explode('.', $devOid);
-                if ($this->currentSnmpTemplate['onu_reg']['VERSION'] == 'C6XX') {
-                    $fdbTmp += $this->fdbParseC6XX($line, $decParts, $counter);
-                    $counter++;
-                } else {
-                    $devIndex = trim($decParts[0]);
-                    $interfaceName = $this->interfaceDecode($devIndex);
-                    if ($interfaceName) {
-                        if (isset($decParts[1])) {
-                            $fdbVlan = trim($decParts[1]);
-                            $fdbMac = implode(':', $this->macPartParse($decParts));
-                            $fdbTmp[$interfaceName][$counter]['mac'] = $fdbMac;
-                            $fdbTmp[$interfaceName][$counter]['vlan'] = $fdbVlan;
-                            $counter++;
-                        }
-                    }
-                }
-            }
-            //mac index preprocessing
-            foreach ($this->snIndex as $devIndex => $eachSn) {
-                $devIndexParts = explode(".", $devIndex);
-                $onuNumber = $devIndexParts[1];
-                $interfaceName = $this->gponOltInterfaceDecode($devIndexParts[0]) . $onuNumber;
-                if ($interfaceName) {
-                    $snTmp[$interfaceName] = $eachSn;
-                }
-            }
-
-            $realData = array_intersect_key($snTmp, $fdbTmp);
-
-            //storing results
-            foreach ($realData as $devId => $eachSn) {
-                $result[$snTmp[$devId]] = $fdbTmp[$devId];
-            }
-        }
-        $this->olt->writeFdb($result);
-    }
-
-    /**
-     * Parses & stores in cache ZTE OLT ONU interfaces
-     *
-     * @return void
-     */
-    protected function interfaceParseGpon() {
-        $result = array();
-
-        //storing results
-
-        foreach ($this->snIndex as $ioIndex => $eachSn) {
-            $ioIndexSplit = explode(".", $ioIndex);
-            $result[$eachSn] = $this->gponOltInterfaceDecode($ioIndexSplit[0]) . $ioIndexSplit[1];
-        }
-        $this->olt->writeInterfaces($result);
-    }
-
-    /**
-     * Parses & stores in cache ZTE OLT ONU interfaces
-     *
-     * @return void
-     */
-    protected function interfaceParseHuaweiGpon() {
-        $result = array();
+    protected function pollInterfaces($onus) {
         $interfaces = array();
-
-        $data = $this->snmpwalk($this->currentSnmpTemplate['misc']['INTERFACENAME']);
-        if (!empty($data)) {
-            foreach ($data as $io => $value) {
-                $split = explode("=", $value);
-                $eachOid = trim($this->strRemoveOidWithDot($this->currentSnmpTemplate['misc']['INTERFACENAME'], $split[0]));
-                $interfaces[$eachOid] = trim(str_replace('STRING:', '', $split[1]));
+        $byInterface = array();
+        $this->loadInterfaceNames($onus);
+        foreach ($onus as $index => $identifier) {
+            $interface = $this->interfaceDecode($index);
+            if ($interface) {
+                $interfaces[$identifier] = $interface;
+                $byInterface[$interface] = $identifier;
             }
         }
+        $this->olt->writeInterfaces($interfaces);
 
-        //storing results
-
-        foreach ($this->snIndex as $ioIndex => $eachSn) {
-            $ioIndexSplit = explode(".", $ioIndex);
-            if (isset($interfaces[$ioIndexSplit[0]])) {
-                $result[$eachSn] = $interfaces[$ioIndexSplit[0]] . ':' . $ioIndexSplit[1];
-            }
-        }
-        $this->olt->writeInterfaces($result);
-    }
-
-    /**
-     * Parses & stores in cache ZTE OLT ONU ID
-     *
-     * @return void
-     */
-    protected function onuidParseGpon() {
-        $snTmp = array();
-        if ($this->currentSnmpTemplate['onu_reg']['VERSION'] == 'C6XX') {
-            $snTmp = $this->snIndex;
+        // Preserve all registered EPON indexes even if a MAC has no unique port.
+        if ($this->ponType == 'EPON') {
+            $this->olt->writeOnuCache($this->macIndex);
+        } elseif ($this->getOnuIndexMode() == 'ifindex') {
+            $this->olt->writeOnuCache($onus);
         } else {
-            foreach ($this->snIndex as $ioIndex => $eachSn) {
-                $snTmp[$this->interfaceDecode($ioIndex)] = $eachSn;
-            }
+            $this->olt->writeOnuCache($byInterface);
         }
-        $this->olt->writeOnuCache($snTmp);
+
+        if (!empty($this->currentSnmpTemplate['misc']['FDBINDEX'])) {
+            $this->fdbCalc();
+            $this->fdbParse($onus, $byInterface);
+        }
     }
 
     /**
-     * Parses & stores in cache ZTE OLT ONU ID
+     * Reads an optional EPON column once for the whole OLT. Accept only exact
+     * ONU keys from this poll, including the full ifIndex.onuId on C6xx.
      *
-     * @return void
+     * @param string $section
+     * @param string $option
+     * @param array $onus
+     *
+     * @return array
      */
-    protected function onuidParseHuaweiGpon() {
-        $snTmp = array();
-
-        foreach ($this->snIndex as $ioIndex => $eachSn) {
-            $snTmp[$this->interfaceDecode($ioIndex)] = $eachSn;
-        }
-
-        $this->olt->writeOnuCache($snTmp);
-    }
-
-    /**
-     * Parsing serial numbers;
-     * 
-     * @return void
-     */
-    protected function serialNumberParse() {
+    protected function readEponColumn($section, $option, $onus) {
         $result = array();
-        foreach ($this->snIndex as $rawIo => $rawEach) {
-            $split = explode("=", $rawEach);
-            if (isset($split[1])) {
-                $naturalIndex = trim($split[0]);
-                $rawSn = trim($split[1]);
-                $tmpSn = explode(" ", $rawSn);
-                $check = trim($tmpSn[0]);
-                if ($check == 'STRING:') {
-                    $naturalSn = $this->serialNumberBinaryParse($this->snmpWalkStringDecode($rawSn));
-                } else {
-                    $naturalSn = $this->serialNumberHexParse($tmpSn);
+        if (empty($onus) or empty($this->currentSnmpTemplate[$section][$option])) {
+            return ($result);
+        }
+        $oid = rtrim($this->currentSnmpTemplate[$section][$option], '.');
+        $pattern = '/^\.?' . preg_quote(ltrim($oid, '.'), '/') . '\.(\d+(?:\.\d+)?)\s*=\s*(.+)$/D';
+        foreach ($this->snmpwalk($oid) as $eachRow) {
+            if (!preg_match($pattern, trim($eachRow), $match) or !isset($onus[$match[1]])) {
+                continue;
+            }
+            $index = $match[1];
+            $value = trim(preg_replace('/^(?:INTEGER|Gauge32|Unsigned32|STRING):\s*/i', '', $match[2]), '" ');
+            if ($option == 'LASTDEREGTIME') {
+                if (preg_match('~^(\d{4})[-/](\d\d)[-/](\d\d) ([01]\d|2[0-3]):[0-5]\d:[0-5]\d$~D', $value, $date)
+                    and checkdate($date[2], $date[3], $date[1])) {
+                    $result[$index] = str_replace('/', '-', $value);
                 }
-
-                $result[$naturalIndex] = $naturalSn;
+            } elseif (preg_match('/^(?:[A-Za-z]+\((\d{1,5})\)|(\d{1,5}))$/D', $value, $number)) {
+                $result[$index] = (int) (isset($number[2]) ? $number[2] : $number[1]);
             }
         }
-        unset($this->snIndex);
-        $this->snIndex = $result;
+        return ($result);
     }
 
     /**
-     * Decodes snmpwalk STRING: "..." into raw octet bytes.
-     * Keeps spaces and unescapes \", \\, \n, \r, \t. Real newlines from SNINDEXFIX stay as-is.
+     * Stores EPON distances in metres. The template must specify the units.
+     * dot3MpcpRoundTripTime uses 16 ns quanta and saturates at 65535.
      *
-     * @param string $rawSn value after "=", e.g. STRING: "HWTCP-e\""
-     *
-     * @return string
-     */
-    protected function snmpWalkStringDecode($rawSn) {
-        $result = '';
-        $payload = trim($rawSn);
-        if (strpos($payload, 'STRING:') === 0) {
-            $payload = trim(substr($payload, 7));
-        }
-        if (strlen($payload) >= 2 and $payload[0] == '"') {
-            $decoded = '';
-            $len = strlen($payload);
-            $i = 1;
-            while ($i < $len) {
-                $ch = $payload[$i];
-                if ($ch == '\\' and ($i + 1) < $len) {
-                    $next = $payload[$i + 1];
-                    switch ($next) {
-                        case 'n':
-                            $decoded .= "\n";
-                            break;
-                        case 'r':
-                            $decoded .= "\r";
-                            break;
-                        case 't':
-                            $decoded .= "\t";
-                            break;
-                        default:
-                            // \", \\ or unknown escape - take next char literally
-                            $decoded .= $next;
-                            break;
-                    }
-                    $i += 2;
-                } else {
-                    if ($ch == '"') {
-                        break;
-                    } else {
-                        $decoded .= $ch;
-                        $i++;
-                    }
-                }
-            }
-            $result = $decoded;
-        } else {
-            $result = trim($payload, '"');
-        }
-        return ($result);
-    }
-
-    /**
-     * Parsing serial number in binary format and coverting it to needed format.
-     * 
-     * @param string $rawSn
-     * 
-     * @return string
-     */
-    protected function serialNumberBinaryParse($rawSn) {
-        $parts = array();
-        $hexSn = bin2hex($rawSn);
-        if (strlen($hexSn) == 20) {
-            $parts[0] = $this->serialNumberPartsTranslate($hexSn[2] . $hexSn[3]);
-            $parts[1] = $this->serialNumberPartsTranslate($hexSn[4] . $hexSn[5]);
-            $parts[2] = $this->serialNumberPartsTranslate($hexSn[6] . $hexSn[7]);
-            $parts[3] = $this->serialNumberPartsTranslate($hexSn[8] . $hexSn[9]);
-            $parts[4] = '';
-            for ($i = 10; $i <= 17; $i++) {
-                $parts[4] .= $hexSn[$i];
-            }
-        } else {
-            $parts[0] = $this->serialNumberPartsTranslate($hexSn[0] . $hexSn[1]);
-            $parts[1] = $this->serialNumberPartsTranslate($hexSn[2] . $hexSn[3]);
-            $parts[2] = $this->serialNumberPartsTranslate($hexSn[4] . $hexSn[5]);
-            $parts[3] = $this->serialNumberPartsTranslate($hexSn[6] . $hexSn[7]);
-            $parts[4] = '';
-            for ($i = 8; $i <= 15; $i++) {
-                $parts[4] .= $hexSn[$i];
-            }
-        }
-        $result = implode("", $parts);
-        return ($result);
-    }
-
-    /**
-     * Parsing serial number in hex format and coverting it to needed format.
-     * 
-     * @param array $rawSn
-     * 
-     * @return string
-     */
-    protected function serialNumberHexParse($rawSn) {
-        $parts[0] = $this->serialNumberPartsTranslate($rawSn[0]);
-        $parts[1] = $this->serialNumberPartsTranslate($rawSn[1]);
-        $parts[2] = $this->serialNumberPartsTranslate($rawSn[2]);
-        $parts[3] = $this->serialNumberPartsTranslate($rawSn[3]);
-        $parts[4] = $rawSn[4] . $rawSn[5] . $rawSn[6] . $rawSn[7];
-        $result = implode("", $parts);
-        return ($result);
-    }
-
-    /**
-     * Check mode to convert serial number string vs raw.
-     * 
-     * @param string $part
-     * 
-     * @return string
-     */
-    protected function serialNumberPartsTranslate($part) {
-        if ($this->currentSnmpTemplate['signal']['SNMODE'] == 'STRING') {
-            return ($this->hexToString($part));
-        }
-        if ($this->currentSnmpTemplate['signal']['SNMODE'] == 'PURE') {
-            return ($part);
-        }
-    }
-
-    /**
-     * Parses uptime data and saves it into uptime cache
-     * 
-     * @return void
-     */
-    protected function uptimeParse() {
-        $uptimeIndexOid = $this->currentSnmpTemplate['system']['UPTIME'];
-        $uptimeRaw = $this->snmp->walk($this->oltFullAddress, $this->oltCommunity, $uptimeIndexOid, PONizer::SNMPCACHE);
-        if (!empty($this->oltid) and !empty($uptimeRaw)) {
-            $uptimeRaw = explode(')', $uptimeRaw);
-            $uptimeRaw = $uptimeRaw[1];
-            $uptimeRaw = trim($uptimeRaw);
-            $this->olt->writeUptime($uptimeRaw);
-        }
-    }
-
-    /**
-     * Parses temperature data and saves it into uptime cache
+     * @param array $onus
      *
      * @return void
      */
-    protected function temperatureParse() {
-        $temperatureIndexOid = $this->currentSnmpTemplate['system']['TEMPERATURE'];
-        $tempRaw = $this->snmp->walk($this->oltFullAddress, $this->oltCommunity, $temperatureIndexOid, PONizer::SNMPCACHE);
-        if (!empty($this->oltid) and !empty($tempRaw)) {
-            $tempRaw = explode(':', $tempRaw);
-            $tempRaw = $tempRaw[1];
-            $tempRaw = trim($tempRaw);
-            $this->olt->writeTemperature($tempRaw);
+    protected function pollEponDistances($onus) {
+        $signal = $this->currentSnmpTemplate['signal'];
+        if (empty($signal['DISTANCE']) or empty($signal['DISTUNIT'])) {
+            return;
         }
+        if ($signal['DISTUNIT'] != 'm' and $signal['DISTUNIT'] != 'tq16') {
+            return;
+        }
+        $distances = array();
+        foreach ($this->readEponColumn('signal', 'DISTANCE', $onus) as $index => $value) {
+            if (!$value or $value >= 65535) {
+                continue;
+            }
+            if ($signal['DISTUNIT'] == 'tq16') {
+                // Approximate one-way length at 200,000,000 m/s in fibre.
+                $value = (int) round($value * 1.6);
+            }
+            $distances[$onus[$index]] = $value;
+        }
+        $this->olt->writeDistances($distances);
     }
 
-    //Main section
+    /**
+     * Reads current registration state separately from the last offline event.
+     * An unavailable optical reading alone does not imply a deregistration.
+     *
+     * @param array $onus
+     *
+     * @return void
+     */
+    protected function pollEponDereg($onus) {
+        foreach ($this->readEponColumn('misc', 'EPONSTATUS', $onus) as $index => $state) {
+            // onuMgmtOnlineStatus: poweroff(1), offline(2), online(3).
+            if (($state == 1 or $state == 2) and (!isset($this->sigIndex[$index]) or !is_numeric($this->sigIndex[$index]))) {
+                $this->sigIndex[$index] = 'Offline';
+            }
+        }
+        if (empty($this->currentSnmpTemplate['misc']['DEREGREASON']) and empty($this->currentSnmpTemplate['misc']['LASTDEREGTIME'])) {
+            return;
+        }
+        // ZTE-AN-EPON-SERVICE-PRIVATE-MIB, zxAnEponOnuLastOfflineReason
+        $labels = array(1 => 'Unknown', 14 => 'ONU bugsell', 21 => 'Wire down', 22 => 'Power off', 23 => 'Timestamp drift');
+        $reasons = $this->readEponColumn('misc', 'DEREGREASON', $onus);
+        $times = $this->readEponColumn('misc', 'LASTDEREGTIME', $onus);
+        $result = array();
+        foreach ($onus as $index => $mac) {
+            $event = '';
+            if (isset($reasons[$index]) and isset($labels[$reasons[$index]])) {
+                $event = $labels[$reasons[$index]];
+            }
+            if (isset($times[$index])) {
+                $event = trim($event . ' ' . $times[$index]);
+            }
+            if ($event != '') {
+                $result[$mac] = $event;
+            }
+        }
+        $this->olt->writeDeregs($result);
+    }
+
+    /**
+     * Stores one signal per resolved EPON ONU.
+     *
+     * @param array $onus
+     *
+     * @return void
+     */
+    protected function writeEponSignals($onus) {
+        $result = array();
+        foreach ($onus as $index => $mac) {
+            if (isset($this->sigIndex[$index])) {
+                $signal = $this->sigIndex[$index];
+                $result[$mac] = $signal;
+                $this->olt->writeSignalHistory($mac, ($signal == 'Offline') ? -9000 : $signal);
+            }
+        }
+        $this->olt->writeSignals($result);
+    }
 
     /**
      * Polling EPON device
-     * 
+     *
      * @return void
      */
     public function pollEpon() {
+        $this->macIndex = array();
         $this->macIndexCalc();
-        $this->sigIndexCalc($this->macIndex);
+        $this->macIndexEponProcessing();
+        $this->sigIndexCalc($this->macIndex, true);
+        $this->signalIndexProcessing();
+        $onus = $this->resolveEponMacs();
+        $this->pollEponDereg($onus);
+        $this->pollEponDistances($onus);
+        $this->writeEponSignals($onus);
+        $this->pollInterfaces($onus);
 
-        $this->signalParseEpon();
-
-        if (isset($this->currentSnmpTemplate['misc'])) {
-            if (isset($this->currentSnmpTemplate['misc']['CARDOFFSET'])) {
-                $this->intIndexCalcEpon();
-                $this->fdbCalc();
-                $this->fdbParseEpon();
-                $this->interfaceParseEpon();
-                $this->onuidParseEpon();
-            }
-        }
-
-        //getting others system data from OLT
-        if (isset($this->currentSnmpTemplate['system'])) {
-            //OLT uptime
-            if (isset($this->currentSnmpTemplate['system']['UPTIME'])) {
-                $this->uptimeParse();
-            }
-            //OLT temperature
-            if (isset($this->currentSnmpTemplate['system']['TEMPERATURE'])) {
-                $this->temperatureParse();
-            }
-        }
+        $this->pollSystem();
     }
 
     /**
      * Polling GPON device
-     * 
+     *
      * @return void
      */
     public function pollGpon() {
-        $this->snIndexProcess();
-        $this->serialNumberParse();
-        $this->sigIndexCalc($this->snIndex);
-        $this->signalParseGpon();
+        $this->pollGponSignals();
 
-        if (isset($this->currentSnmpTemplate['signal']['DISTANCE'])) {
-            $this->distanceIndexProcess();
-            $this->distanceParseGpon();
-        }
+        $this->pollInterfaces($this->snIndex);
 
-        if (isset($this->currentSnmpTemplate['misc'])) {
-            if (isset($this->currentSnmpTemplate['misc']['CARDOFFSET'])) {
-                $this->fdbCalc();
-                $this->fdbParseGpon();
-                $this->interfaceParseGpon();
-                $this->onuidParseGpon();
-            }
-        }
-
-        //getting others system data from OLT
-        if (isset($this->currentSnmpTemplate['system'])) {
-            //OLT uptime
-            if (isset($this->currentSnmpTemplate['system']['UPTIME'])) {
-                $this->uptimeParse();
-            }
-            //OLT temperature
-            if (isset($this->currentSnmpTemplate['system']['TEMPERATURE'])) {
-                $this->temperatureParse();
-            }
-        }
-    }
-
-    /**
-     * Polling Huawei GPON device
-     * 
-     * @return void
-     */
-    public function huaweiPollGpon() {
-        $this->snIndexProcess();
-        $this->serialNumberParse();
-        $this->sigIndexCalc($this->snIndex);
-        $this->signalParseGpon();
-
-        if (isset($this->currentSnmpTemplate['signal']['DISTANCE'])) {
-            $this->distanceIndexProcess();
-            $this->distanceParseGpon();
-        }
-
-        if (isset($this->currentSnmpTemplate['misc']['INTERFACENAME'])) {
-            $this->interfaceParseHuaweiGpon();
-            //$this->onuidParseHuaweiGpon();
-        }
+        $this->pollSystem();
     }
 }

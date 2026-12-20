@@ -9,52 +9,16 @@ if (PHP_SAPI != 'cli') {
 
 require_once(__DIR__ . '/../../api/libs/api.compat.php');
 require_once(__DIR__ . '/../../api/libs/api.networking.php');
-require_once(__DIR__ . '/../../api/libs/api.ubconfig.php');
 require_once(__DIR__ . '/../../api/libs/api.oltattractor.php');
 require_once(__DIR__ . '/../../api/libs/api.ponizer.php');
+require_once(__DIR__ . '/../../api/libs/api.ponbase.php');
 require_once(__DIR__ . '/../../api/libs/api.ponzte.php');
-require_once(__DIR__ . '/../../api/libs/api.ponztev2.php');
 
 date_default_timezone_set('UTC');
 error_reporting(E_ALL);
 set_error_handler(function ($level, $message, $file, $line) {
     throw new ErrorException($message, 0, $level, $file, $line);
 });
-
-/**
- * Uses the real alter.ini getter without loading the installation settings.
- */
-class PonZteCheckConfig extends UbillingConfig {
-
-    /**
-     * @param array $settings
-     */
-    public function __construct($settings) {
-        $this->alterCfg = $settings;
-    }
-}
-
-/**
- * Checks collector selection without starting an OLT poll.
- */
-class PonZteCheckMode extends PONizer {
-
-    /**
-     * @param array $settings
-     */
-    public function __construct($settings) {
-        $this->ubConfig = new PonZteCheckConfig($settings);
-    }
-
-    /**
-     * @param array $signal
-     *
-     * @return string|false
-     */
-    public function mode($signal) {
-        return ($this->getZteV2Mode($signal));
-    }
-}
 
 /**
  * Collects OLT cache writes without touching a running installation.
@@ -79,7 +43,7 @@ class PonZteCheckCache {
 /**
  * Supplies numeric SNMP rows to the regular GPON and EPON pollers.
  */
-class PonZteCheck extends PonZteV2 {
+class PonZteCheck extends PonZte {
 
     public $rows = array();
     public $walks = array();
@@ -175,33 +139,8 @@ function checkPonZte($expected, $actual) {
 
 $serial = 'Hex-STRING: 5A 54 45 47 00 00 00 01';
 $mac = 'Hex-STRING: 00 11 22 33 44 55';
-$ifName = PonZteV2::OID_IFNAME;
-$ifDescr = PonZteV2::OID_IFDESCR;
-
-// Both HAL and pre-HAL templates must opt in. Keep direct PonZte users on legacy.
-$option = 'ZTEPON_ENABLE_NEW_CLASS_VERSION';
-$enabled = new PonZteCheckMode(array($option => '1'));
-$signals = array('ZTE' => array('SIGNALMODE' => 'ZTE'), 'ZTE_GPON' => array('SIGNALMODE' => 'ZTE_GPON'));
-foreach (glob(__DIR__ . '/../../config/snmptemplates/ZTE_*') as $file) {
-    $template = parse_ini_file($file, true);
-    $mode = ($template['onu_reg']['TYPE'] == 'EPON') ? 'ZTE' : 'ZTE_GPON';
-    checkPonZte($mode, $enabled->mode($template['signal']));
-    $signals[] = $template['signal'];
-}
-checkPonZte('ZTE', $enabled->mode($signals['ZTE']));
-checkPonZte('ZTE_GPON', $enabled->mode($signals['ZTE_GPON']));
-foreach (array(array(), array($option => '0'), array($option => 'invalid')) as $settings) {
-    $disabled = new PonZteCheckMode($settings);
-    foreach ($signals as $signal) {
-        checkPonZte(false, $disabled->mode($signal));
-    }
-}
-foreach (array('Huawei-MA-Gpon', 'Huawei-MA58xx-Gpon', 'Eltex-LTP') as $file) {
-    $template = parse_ini_file(__DIR__ . '/../../config/snmptemplates/' . $file, true);
-    checkPonZte(false, $enabled->mode($template['signal']));
-}
-checkPonZte(false, $enabled->mode(array('SIGNALMODE' => 'HUAWEI_GPON')));
-checkPonZte(false, $enabled->mode(array('SIGNALMODE' => 'HAL', 'COLLECTORNAME' => 'PONZteGpon', 'COLLECTORMETHOD' => 'customPoll')));
+$ifName = PonZte::OID_IFNAME;
+$ifDescr = PonZte::OID_IFDESCR;
 
 // IF-MIB is authoritative. Use ifDescr for missing rows only.
 $check = new PonZteCheck('ZTE_C600_GPON');
