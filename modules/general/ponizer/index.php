@@ -6,6 +6,10 @@ set_time_limit(0);
 
 if ($altCfg['PON_ENABLED']) {
     if (cfr('PON')) {
+        if (ubRouting::checkGet('ajaxonusignal', false)) {
+            PONizer::ajaxOnuSignalHistory(ubRouting::get('onuid'), ubRouting::get('ajaxonusignal'));
+        }
+
         //Checking is ponizer legacy enabled?
         if (isset($altCfg['PONIZER_LEGACY_VIEW'])) {
             if ($altCfg['PONIZER_LEGACY_VIEW']) {
