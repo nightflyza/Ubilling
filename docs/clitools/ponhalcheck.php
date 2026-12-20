@@ -338,7 +338,10 @@ foreach (glob('config/snmptemplates/ZTE_*') as $file) {
             $card = $poller->card($onu, $offline);
             $visible = ($offline or $showOnline !== '0');
             if ((strpos($card, $offline ? $styled : $event) !== false) !== $visible
-                or (strpos($card, 'offline_icon.png') !== false) !== $offline
+                or substr_count($card, 'skins/offline_icon.png') !== (int) $visible
+                or (strpos($card, 'alt="Last dereg reason"') !== false) !== $visible
+                or (strpos($card, 'title="Last dereg reason"') !== false) !== $visible
+                or strpos(strip_tags($card), 'Last dereg reason') !== false
                 or (strpos($card, '<font') !== false) !== $offline
                 or (!$visible and preg_match('/Last dereg reason|Power off|2026-01-31/', $card))) {
                 throw new Exception('Incorrect ONU card for ' . $file . ' ' . $card);
@@ -369,7 +372,8 @@ foreach (glob('config/snmptemplates/ZTE_*') as $file) {
     }
     $ubillingConfig = new PonHalCheckConfig('1');
     OLTAttractor::$events[1] = array();
-    if (strpos($poller->card($onu, true), 'LOS') !== false) {
+    $card = $poller->card($onu, true);
+    if (strpos($card, 'LOS') !== false or strpos($card, 'offline_icon.png') !== false) {
         throw new Exception('Deregistration from another OLT for ' . $file);
     }
 }
