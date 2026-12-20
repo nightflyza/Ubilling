@@ -15,16 +15,16 @@ OFFSET="0"
 OFFSETMODE="none"
 DOWNVALUE="No Such Instance currently exists at this OID"
 
-;Optional PonZteV2. Check against OLT CLI. Use tq16 for estimated metres from RTT or m for actual metres.
-;DISTANCE=".1.3.6.1.4.1.3902.1015.1010.1.2.1.1.10"
-;DISTUNIT="tq16"
+;PonZteV2 estimates metres from dot3MpcpRoundTripTime in 16 ns units.
+DISTANCE=".1.3.6.1.4.1.3902.1015.1010.1.2.1.1.10"
+DISTUNIT="tq16"
 
 [misc]
-;Optional PonZteV2. Enable the columns supported by the firmware.
-;EPONSTATUS=".1.3.6.1.4.1.3902.1015.1010.1.7.4.1.17"
-;DEREGREASON=".1.3.6.1.4.1.3902.1015.1010.1.7.4.1.27"
-;LASTDEREGTIME=".1.3.6.1.4.1.3902.1015.1010.1.7.4.1.26"
-;LASTDEREGTIMEVAL="STRING:"
+;PonZteV2 current ONU status and last offline event
+EPONSTATUS=".1.3.6.1.4.1.3902.1015.1010.1.7.4.1.17"
+DEREGREASON=".1.3.6.1.4.1.3902.1015.1010.1.7.4.1.27"
+LASTDEREGTIME=".1.3.6.1.4.1.3902.1015.1010.1.7.4.1.26"
+LASTDEREGTIMEVAL="STRING:"
 CARDOFFSET="2"
 FDBINDEX=".1.3.6.1.4.1.3902.1015.6.1.3.1.5.1"
 FDBMODE="packed"
