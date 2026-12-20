@@ -521,6 +521,24 @@ foreach (array('ZTE_C320_GPON', 'ZTE_C600_GPON', 'ZTE_C610_GPON') as $model) {
     checkPonZte($expected, $check->cache('writeDeregs'));
 }
 
+// Reconstructed eight-byte DateAndTime samples. A missing date must not hide
+// a reported reason, and a missing reason must not hide a valid date.
+foreach (array(
+    'ZTE_C600_GPON' => array('285278465', '07 EA 0C 13 11 1B 36 00', '2026-12-19 17:27:54'),
+    'ZTE_C610_GPON' => array('285278977', '07 EA 0C 13 0C 10 0A 00', '2026-12-19 12:16:10')
+) as $model => $sample) {
+    list($port, $hex, $date) = $sample;
+    $check = new PonZteCheck($model);
+    $check->addRows('signal', 'SNINDEX', array($port . '.1' => $serial,
+        $port . '.2' => 'Hex-STRING: 5A 54 45 47 00 00 00 02', $port . '.3' => 'Hex-STRING: 5A 54 45 47 00 00 00 03'));
+    $check->addRows('misc', 'LASTDEREGTIME', array($port . '.1' => 'Hex-STRING: ' . $hex,
+        $port . '.2' => 'Hex-STRING: 00 00 00 00 00 00 00 00', $port . '.3' => 'Hex-STRING: ' . $hex));
+    $check->addRows('misc', 'DEREGREASON', array($port . '.2' => 'INTEGER: 1', $port . '.1' => 'INTEGER: 9'));
+    $check->pollGpon();
+    checkPonZte(array('ZTEG00000001' => 'Power off ' . $date, 'ZTEG00000002' => 'Unknown',
+        'ZTEG00000003' => $date), $check->cache('writeDeregs'));
+}
+
 // RFC 2579 local time, optional UTC offset, and invalid dates alongside a valid reason.
 $check = new PonZteCheck('ZTE_C610_GPON');
 $check->addRows('signal', 'SNINDEX', array('285278977.1' => $serial));

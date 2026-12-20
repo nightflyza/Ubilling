@@ -57,6 +57,9 @@ if ($zteIds) {
             $zteColumn = str_replace('AN-', '', $zteName);
             if ($zteColumn == 'ONU') {
                 $zteKnown = array();
+                $zteTimes = array();
+                $zteNoTime = array();
+                $zteEmpty = 0;
             }
             $zteRaw = $zteSnmp->walk($zteAddress, $zteOlt['snmp'], $zteOid, false);
             $ztePattern = '/^\.?' . preg_quote(ltrim($zteOid, '.'), '/') . '\.(\d+(?:\.\d+)?)\s*=\s*(.+)$/D';
@@ -96,11 +99,18 @@ if ($zteIds) {
                     $zteValue = trim(substr($zteValue, strlen($zteType[0])), '" ');
                 }
                 if ($zteColumn == 'LastOfflineTime') {
+                    if (isset($zteKnown[$zteIndex])) {
+                        $zteTimes[$zteIndex] = false;
+                    }
                     // SNMPv2-TC DateAndTime. Report lengths even for empty dates.
                     if ($zteHexTime and preg_match('/^[0-9a-f]{2}(?:\s+[0-9a-f]{2})+$/iD', $zteValue)) {
                         $zteBytes = array_map('hexdec', preg_split('/\s+/', $zteValue));
                         $zteLength = count($zteBytes);
                         $zteLengths[] = $zteLength;
+                        if (!array_filter($zteBytes)) {
+                            $zteEmpty++;
+                            continue;
+                        }
                         if ($zteLength != 8 and $zteLength != 11) {
                             continue;
                         }
@@ -116,6 +126,9 @@ if ($zteIds) {
                     if (preg_match('~^(\d{4})[-/](\d\d)[-/](\d\d) ([01]\d|2[0-3]):[0-5]\d:([0-5]\d|60)$~D', $zteValue, $zteDate)
                         and checkdate($zteDate[2], $zteDate[3], $zteDate[1])) {
                         $zteValues[] = 1;
+                        if (isset($zteKnown[$zteIndex])) {
+                            $zteTimes[$zteIndex] = true;
+                        }
                         if ($zteHexTime and !$zteSamples and isset($zteKnown[$zteIndex])) {
                             $zteSamples[] = $zteIndex . '=' . $zteValue;
                         }
@@ -125,6 +138,9 @@ if ($zteIds) {
                     $zteValues[] = $zteCode;
                     if ($zteColumn == 'LastOfflineReason' and isset($zteKnown[$zteIndex])) {
                         $zteMatchedReasons[] = $zteCode;
+                        if (empty($zteTimes[$zteIndex])) {
+                            $zteNoTime[] = $zteCode;
+                        }
                         if ($zteName == 'AN-LastOfflineReason' and $zteCode == 16 and count($zteSamples) < 4) {
                             $zteSamples[] = $zteIndex . '=16';
                         }
@@ -164,6 +180,13 @@ if ($zteIds) {
             if ($zteLengths) {
                 foreach (array_count_values($zteLengths) as $zteLength => $zteCount) {
                     $zteInfo .= ' bytes[' . $zteLength . ']=' . $zteCount;
+                }
+                $zteInfo .= ' zero=' . $zteEmpty;
+            }
+            if ($zteColumn == 'LastOfflineReason' and $zteMatchedReasons) {
+                $zteInfo .= ' withoutTime=' . count($zteNoTime);
+                foreach (array_count_values($zteNoTime) as $zteCode => $zteCount) {
+                    $zteInfo .= ' [' . $zteCode . ']=' . $zteCount;
                 }
             }
             if ($zteSamples) {
