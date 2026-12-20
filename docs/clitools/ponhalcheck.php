@@ -28,10 +28,13 @@ set_error_handler(function ($level, $message, $file, $line) {
  */
 class PonHalCheckConfig extends UbillingConfig {
 
-    public function __construct($version) {
+    public function __construct($version, $showOnline = null) {
         $this->alterCfg = array();
         if ($version !== null) {
             $this->alterCfg['ZTEPON_ENABLE_NEW_CLASS_VERSION'] = $version;
+        }
+        if ($showOnline !== null) {
+            $this->alterCfg['ZTEPON_SHOW_DEREG_ONLINE'] = $showOnline;
         }
     }
 }
@@ -113,6 +116,7 @@ class PonHalCheck extends PONizer {
     public function __construct($template) {
         global $ubillingConfig;
         $this->ubConfig = $ubillingConfig;
+        $this->loadAlter();
         $this->allOltDevices[1] = 'Test OLT';
         $this->allOltSnmp[1] = array('ip' => '192.0.2.1', 'community' => '', 'modelid' => 1, 'nofdbquery' => false);
         $this->snmpTemplates[1] = $template;
@@ -298,8 +302,8 @@ function __($label) {
     return ($label);
 }
 
-function wf_tag($tag, $close = false) {
-    return ($close ? '</' . $tag . '>' : '<' . $tag . '>');
+function wf_tag($tag, $close = false, $class = '', $options = '') {
+    return ($close ? '</' . $tag . '>' : '<' . $tag . ($options ? ' ' . $options : '') . '>');
 }
 
 function wf_img_sized($icon, $title, $size) {
@@ -324,24 +328,41 @@ $event = 'Power off 2026-01-31 16:10:30';
 foreach (glob('config/snmptemplates/ZTE_*') as $file) {
     $template = rcms_parse_ini_file($file, true);
     $key = ($template['onu_reg']['TYPE'] == 'GPON') ? strtoupper($onu['serial']) : strtolower($onu['mac']);
-    $ubillingConfig = new PonHalCheckConfig('1');
-    $poller = new PonHalCheck($template);
-    OLTAttractor::$events = array(1 => array($key => $event), 2 => array($key => 'LOS'));
-    foreach (array(false, true) as $offline) {
-        OLTAttractor::$signals[1] = array($key => $offline ? 'Offline' : -21);
-        $card = $poller->card($onu, $offline);
-        if (strpos($card, $event) === false or (strpos($card, 'offline_icon.png') !== false) !== $offline) {
-            throw new Exception('Incorrect ONU card for ' . $file . ' ' . $card);
-        }
-        $expected = $offline ? array('test' => array('raw' => 'Power off', 'styled' => $event)) : array();
-        if ($poller->getAllONUDeregReasons() !== $expected) {
-            throw new Exception('Incorrect power outage for ' . $file);
+    $styled = '<font color="' . PONizer::COLOR_BAD . '">Power off</font> 2026-01-31 16:10:30';
+    foreach (array(null, '1', '0') as $showOnline) {
+        $ubillingConfig = new PonHalCheckConfig('1', $showOnline);
+        $poller = new PonHalCheck($template);
+        OLTAttractor::$events = array(1 => array($key => $event), 2 => array($key => 'LOS'));
+        foreach (array(false, true) as $offline) {
+            OLTAttractor::$signals[1] = array($key => $offline ? 'Offline' : -21);
+            $card = $poller->card($onu, $offline);
+            $visible = ($offline or $showOnline !== '0');
+            if ((strpos($card, $offline ? $styled : $event) !== false) !== $visible
+                or (strpos($card, 'offline_icon.png') !== false) !== $offline
+                or (strpos($card, '<font') !== false) !== $offline
+                or (!$visible and preg_match('/Last dereg reason|Power off|2026-01-31/', $card))) {
+                throw new Exception('Incorrect ONU card for ' . $file . ' ' . $card);
+            }
+            $expected = $offline ? array('test' => array('raw' => 'Power off', 'styled' => $styled)) : array();
+            if ($poller->getAllONUDeregReasons() !== $expected) {
+                throw new Exception('Incorrect power outage for ' . $file);
+            }
         }
     }
+    OLTAttractor::$events[1][$key] = '2026-01-31 16:10:30';
+    $card = $poller->card($onu, true);
+    if (strpos($card, '2026-01-31 16:10:30') === false or strpos($card, '<font') !== false) {
+        throw new Exception('Unexpected timestamp color for ' . $file);
+    }
+    OLTAttractor::$events[1][$key] = 'LOS';
+    if (strpos($poller->card($onu, true), '<font color="' . PONizer::COLOR_BAD . '">LOS</font>') === false) {
+        throw new Exception('Missing reason without timestamp for ' . $file);
+    }
+    OLTAttractor::$events[1][$key] = $event;
     foreach (array(null, '0', 'invalid') as $version) {
         $ubillingConfig = new PonHalCheckConfig($version);
         $legacy = new PonHalCheck($template);
-        if (strpos($legacy->card($onu, true), $event) !== false or strpos($legacy->card($onu, false), $event) !== false
+        if (strpos($legacy->card($onu, true), 'Power off') !== false or strpos($legacy->card($onu, false), $event) !== false
             or $legacy->getAllONUDeregReasons()) {
             throw new Exception('Stale deregistration after rollback for ' . $file);
         }
@@ -356,7 +377,8 @@ foreach (glob('config/snmptemplates/ZTE_*') as $file) {
 OLTAttractor::$events[1] = array($onu['serial'] => 'LOS');
 foreach (array('Huawei-MA-Gpon', 'Huawei-MA58xx-Gpon', 'Eltex-LTP') as $model) {
     $poller = new PonHalCheck(rcms_parse_ini_file('config/snmptemplates/' . $model, true));
-    if (strpos($poller->card($onu, false), 'LOS') !== false or strpos($poller->card($onu, true), 'LOS') === false) {
+    if (strpos($poller->card($onu, false), 'LOS') !== false or strpos($poller->card($onu, true), 'LOS') === false
+        or strpos($poller->card($onu, true), '<font') !== false) {
         throw new Exception('Unexpected deregistration display for ' . $model);
     }
 }
