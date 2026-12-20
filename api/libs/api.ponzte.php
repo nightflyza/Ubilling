@@ -609,6 +609,43 @@ class PonZte extends PonBase {
     }
 
     /**
+     * Legacy OLTs return a DisplayString. ZTE-AN-GPON-SERVICE-MIB uses
+     * SNMPv2-TC DateAndTime (RFC 2579). Keep the OLT's local wall time
+     * to second precision, just as for the text column.
+     *
+     * @param string $value
+     * @param string $format
+     *
+     * @return string
+     */
+    protected function parseDeregTime($value, $format) {
+        $hex = (stripos($value, 'Hex-STRING:') === 0 or $format == 'Hex-STRING:');
+        $value = trim(preg_replace('/^(?:Hex-)?STRING:\s*/i', '', $value), '" ');
+        if (preg_match('~^(\d{4})[-/](\d\d)[-/](\d\d) ([01]\d|2[0-3]):[0-5]\d:[0-5]\d$~D', $value, $date)
+            and checkdate($date[2], $date[3], $date[1])) {
+            return (str_replace('/', '-', $value));
+        }
+        if (!$hex or !preg_match('/^[0-9a-f]{2}(?:\s+[0-9a-f]{2})+$/iD', $value)) {
+            return ('');
+        }
+        $bytes = array_map('hexdec', preg_split('/\s+/', $value));
+        $length = count($bytes);
+        if ($length != 8 and $length != 11) {
+            return ('');
+        }
+        $year = ($bytes[0] << 8) + $bytes[1];
+        if ($year > 9999 or !checkdate($bytes[2], $bytes[3], $year)
+            or $bytes[4] > 23 or $bytes[5] > 59 or $bytes[6] > 60 or $bytes[7] > 9) {
+            return ('');
+        }
+        // Optional UTC offset consists of a sign, hours and minutes.
+        if ($length == 11 and (!in_array($bytes[8], array(ord('+'), ord('-'))) or $bytes[9] > 13 or $bytes[10] > 59)) {
+            return ('');
+        }
+        return (sprintf('%04d-%02d-%02d %02d:%02d:%02d', $year, $bytes[2], $bytes[3], $bytes[4], $bytes[5], $bytes[6]));
+    }
+
+    /**
      * Reads one optional SNMP column per OLT. Accept only exact
      * ONU keys from this poll, including the full ifIndex.onuId on C6xx.
      *
@@ -626,6 +663,8 @@ class PonZte extends PonBase {
         $oid = rtrim($this->currentSnmpTemplate[$section][$option], '.');
         $pattern = '/^\.?' . preg_quote(ltrim($oid, '.'), '/') . '\.(\d+(?:\.\d+)?)\s*=\s*(.+)$/D';
         $ifIndex = ($option == 'DEREGREASONIFINDEX' or $option == 'LASTDEREGTIMEIFINDEX');
+        $timeColumn = ($option == 'LASTDEREGTIME' or $option == 'LASTDEREGTIMEIFINDEX');
+        $format = isset($this->currentSnmpTemplate[$section][$option . 'VAL']) ? $this->currentSnmpTemplate[$section][$option . 'VAL'] : '';
         foreach ($this->snmpwalk($oid) as $eachRow) {
             if (!preg_match($pattern, trim($eachRow), $match)) {
                 continue;
@@ -642,13 +681,15 @@ class PonZte extends PonBase {
             if (!isset($onus[$index])) {
                 continue;
             }
-            $value = trim(preg_replace('/^(?:INTEGER|Gauge32|Unsigned32|STRING):\s*/i', '', $match[2]), '" ');
-            if ($option == 'LASTDEREGTIME' or $option == 'LASTDEREGTIMEIFINDEX') {
-                if (preg_match('~^(\d{4})[-/](\d\d)[-/](\d\d) ([01]\d|2[0-3]):[0-5]\d:[0-5]\d$~D', $value, $date)
-                    and checkdate($date[2], $date[3], $date[1])) {
-                    $result[$index] = str_replace('/', '-', $value);
+            if ($timeColumn) {
+                $time = $this->parseDeregTime($match[2], $format);
+                if ($time != '') {
+                    $result[$index] = $time;
                 }
-            } elseif (preg_match('/^(?:[A-Za-z][A-Za-z0-9_-]*\((\d{1,5})\)|(\d{1,5}))$/D', $value, $number)) {
+                continue;
+            }
+            $value = trim(preg_replace('/^(?:INTEGER|Gauge32|Unsigned32|STRING):\s*/i', '', $match[2]), '" ');
+            if (preg_match('/^(?:[A-Za-z][A-Za-z0-9_-]*\((\d{1,5})\)|(\d{1,5}))$/D', $value, $number)) {
                 $value = (int) (isset($number[2]) ? $number[2] : $number[1]);
                 if ($value < 65535) {
                     $result[$index] = $value;
@@ -709,23 +750,40 @@ class PonZte extends PonBase {
      * Keep the Ubilling labels for link and power failures.
      *
      * @param int $code
+     * @param bool $anTable
      *
      * @return string
      */
-    protected function deregReason($code) {
+    protected function deregReason($code, $anTable = false) {
         if (!$code) {
             return ('');
         }
         if ($this->ponType == 'GPON') {
             // zxAnGponSrvOnuLastOfflineReason and the extended C3xx state table.
-            $labels = array(
+            static $gpon = array(
                 1 => 'Unknown', 2 => 'LOS', 3 => 'LOSi', 4 => 'LOFi', 5 => 'SFi', 6 => 'LOAi', 7 => 'LOAMi',
                 8 => 'Authentication failed', 9 => 'Power off', 10 => 'Deactivated', 11 => 'Deactivation failed',
                 12 => 'Reboot', 13 => 'Shutdown'
             );
+            static $anGpon = array(
+                // ZTE-AN-GPON-SERVICE-MIB, C6xx V1.2.2
+                14 => 'Unauthorized', 15 => 'SN disabled', 16 => 'Rogue Dying Gasp',
+                17 => 'Excessive PLOAM packets', 18 => 'Excessive OMCI packets', 19 => 'OLT troubleshooting',
+                20 => 'ONU troubleshooting', 21 => 'Abnormal ONU RX power',
+                // Additional values in later revisions of the same object.
+                22 => 'Administratively disabled', 23 => 'Factory reset', 24 => 'ONU hard reset',
+                25 => 'ONU soft reset', 26 => 'OLT PON MAC reset', 27 => 'Authentication information changed',
+                28 => 'Invalid license'
+            );
+            $labels = ($anTable and isset($anGpon[$code])) ? $anGpon : $gpon;
         } else {
-            // zxAnEponOnuLastOfflineReason
-            $labels = array(1 => 'Unknown', 14 => 'ONU bugsell', 21 => 'Wire down', 22 => 'Power off', 23 => 'Timestamp drift');
+            // ZTE-AN-EPON-SERVICE-PRIVATE-MIB::zxAnEponOnuLastOfflineReason
+            static $epon = array(1 => 'Unknown', 14 => 'ONU bugsell', 21 => 'Wire down', 22 => 'Power off', 23 => 'Timestamp drift');
+            static $anEpon = array(
+                24 => 'Abnormal ONU RX power', 25 => 'Rogue Dying Gasp',
+                26 => 'Excessive MPCP packets', 27 => 'Excessive OAM packets'
+            );
+            $labels = ($anTable and isset($anEpon[$code])) ? $anEpon : $epon;
         }
         return (isset($labels[$code]) ? $labels[$code] : 'Unknown (' . $code . ')');
     }
@@ -746,6 +804,8 @@ class PonZte extends PonBase {
         }
         $reasons = $this->readOnuColumn('misc', 'DEREGREASON', $onus);
         $times = $this->readOnuColumn('misc', 'LASTDEREGTIME', $onus);
+        $anTable = ($this->getOnuIndexMode() == 'ifindex');
+        $alternate = array();
         if (!empty($misc['DEREGREASONIFINDEX'])) {
             $missing = array_filter($reasons) ? array_diff_key($onus, $reasons) : $onus;
             $alternate = array_filter($this->readOnuColumn('misc', 'DEREGREASONIFINDEX', $missing));
@@ -765,7 +825,10 @@ class PonZte extends PonBase {
             if (empty($identifier) or $counts[$identifier] != 1) {
                 continue;
             }
-            $event = isset($reasons[$index]) ? $this->deregReason($reasons[$index]) : '';
+            $event = '';
+            if (isset($reasons[$index])) {
+                $event = $this->deregReason($reasons[$index], ($anTable or isset($alternate[$index])));
+            }
             if (isset($times[$index])) {
                 $event = trim($event . ' ' . $times[$index]);
             }
