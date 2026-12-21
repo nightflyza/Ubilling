@@ -1,0 +1,36 @@
+ZTE PON collector profiling
+==========================
+
+The new ZTE EPON and GPON collectors can record their normal polls without
+sending extra SNMP queries. Profiling is disabled by default. To profile one
+OLT, set these options manually in config/alter.ini, using its switch ID.
+
+ZTEPON_ENABLE_NEW_CLASS_VERSION=1
+ZTEPON_PROFILING=2
+ZTEPON_PROFILING_OLTS="1792"
+
+Use 0 to disable, 1 for summary statistics or 2 to include the ten slowest
+SNMP calls and the first ten unexpected individual replies. Use comma-separated
+switch IDs to select several OLTs. An empty or omitted list selects all ZTE
+OLTs using the new collector. No profiling is available in legacy mode.
+
+After a completed poll open PONizer / OLT stats / Devices polling stats /
+ZTE · Performance. Click a start time to compare runs. The most recent ten runs
+are stored in exports/pondata/races/ZTEPROFILE_<switch ID> as JSON. Disabling
+profiling hides the report and stops new writes. PON data cleanup also removes
+the saved reports.
+
+Times are milliseconds. SNMP measures SNMPHelper calls including process launch
+and raw cache work. Count means calls, not network packets. Cache includes ONU
+history appends. Processing is the remaining wall time, including measurement
+overhead. Memory usage is the PHP process peak, which may span several OLTs.
+
+Rows counts returned bindings or records passed to a cache writer. Result counts
+accepted records where available. The empty set symbol marks empty replies.
+Timeout counts explicit timeout messages only. An error sent only to stderr by
+system snmpwalk can appear as an empty response. OID ≠ flags an individual
+request that returned another index or more than one binding. P95 and P99 are
+nearest-rank percentiles. Details use numeric indexes, never communities or
+raw SNMP output.
+
+Run php docs/clitools/ponzteprofilecheck.php for offline verification.

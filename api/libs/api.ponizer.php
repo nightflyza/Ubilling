@@ -3229,6 +3229,31 @@ class PONizer {
     }
 
     /**
+     * Match the polling route, including older templates that name PonZte.
+     * Never expose a previous profile after an OLT changes vendor.
+     *
+     * @param int $oltId
+     * @return bool
+     */
+    protected function hasZteProfile($oltId) {
+        if (empty($this->altCfg['ZTEPON_PROFILING']) or !isset($this->allOltDevices[$oltId], $this->allOltSnmp[$oltId])) {
+            return (false);
+        }
+        $modelId = $this->allOltSnmp[$oltId]['modelid'];
+        if (empty($this->snmpTemplates[$modelId]['signal']['SIGNALMODE'])) {
+            return (false);
+        }
+        $signal = $this->snmpTemplates[$modelId]['signal'];
+        $zte = in_array($signal['SIGNALMODE'], array('ZTE', 'ZTE_GPON'));
+        if ($signal['SIGNALMODE'] == 'HAL' and !empty($signal['COLLECTORNAME'])) {
+            $method = isset($signal['COLLECTORMETHOD']) ? $signal['COLLECTORMETHOD'] : 'collect';
+            $name = $this->getHalCollectorName($signal, $method);
+            $zte = in_array(strtolower($name), array('ponzteepon', 'ponztegpon'));
+        }
+        return ($zte and PONZteHal::getProfileMode($oltId));
+    }
+
+    /**
      * Renders OLT stats
      *
      * @return string
@@ -3273,6 +3298,14 @@ class PONizer {
         $result = '';
         $result .= $statsControls;
         $result .= wf_tag('br');
+
+        $profileUrl = self::URL_ME . '&oltstats=true&pollstats=true&zteprofile=';
+        $profileId = ubRouting::get('zteprofile', 'int');
+        if ($profileId and ubRouting::checkGet('pollstats') and $this->hasZteProfile($profileId)) {
+            $result .= wf_tag('h3') . $this->allOltDevices[$profileId] . ' · ZTE · ' . __('Performance') . wf_tag('h3', true);
+            $result .= PonZteProfile::render($profileId, $profileUrl . $profileId, ubRouting::get('zterun', 'int'));
+            return ($result);
+        }
 
         foreach ($this->allOltDevices as $oltId => $eachOltData) {
             if (isset($oltOnuCounters[$oltId])) {
@@ -3567,6 +3600,9 @@ class PONizer {
                                 }
                             }
 
+                            if ($this->hasZteProfile($oltId)) {
+                                $oltModelLabel .= ' ' . wf_Link($profileUrl . $oltId, 'ZTE · ' . __('Performance'), false, 'ubButton');
+                            }
                             $cells = wf_TableCell($oltId);
                             $cells .= wf_TableCell($this->allOltDevices[$oltId]);
                             $cells .= wf_TableCell($oltModelLabel);

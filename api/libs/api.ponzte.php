@@ -30,6 +30,27 @@ class PonZte extends PonBase {
     protected $cardShelves = array();
 
     /**
+     * @var PonZteProfile|null
+     */
+    protected $profile = null;
+
+    /**
+     * Leave both dependencies untouched unless this OLT is selected.
+     *
+     * @param array $oltParameters
+     * @param array $snmpTemplates
+     */
+    public function __construct($oltParameters, $snmpTemplates) {
+        parent::__construct($oltParameters, $snmpTemplates);
+        $mode = PONZteHal::getProfileMode($this->oltid);
+        if ($mode) {
+            $this->profile = new PonZteProfile($this->oltid, $mode, $this->currentSnmpTemplate);
+            $this->snmp = new PonZteProfileProxy($this->snmp, $this->profile);
+            $this->olt = new PonZteProfileProxy($this->olt, $this->profile);
+        }
+    }
+
+    /**
      * Normalizes EPON MAC addresses and removes empty registration slots.
      *
      * @return void
@@ -584,6 +605,9 @@ class PonZte extends PonBase {
             $result[$identifier][$counter]['vlan'] = $vlan;
             $counter++;
         }
+        if ($this->profile) {
+            $this->profile->matchedOid($oid, $counter - 1);
+        }
         return ($result);
     }
 
@@ -715,6 +739,9 @@ class PonZte extends PonBase {
                     $result[$index] = $value;
                 }
             }
+        }
+        if ($this->profile) {
+            $this->profile->matchedOid($oid, count($result));
         }
         return ($result);
     }
@@ -884,6 +911,9 @@ class PonZte extends PonBase {
      * @return void
      */
     public function pollEpon() {
+        if ($this->profile) {
+            $this->profile->start();
+        }
         $this->macIndex = array();
         $this->macIndexCalc();
         $this->macIndexEponProcessing();
@@ -897,6 +927,9 @@ class PonZte extends PonBase {
         $this->pollInterfaces($onus);
 
         $this->pollSystem();
+        if ($this->profile) {
+            $this->profile->finish();
+        }
     }
 
     /**
@@ -905,11 +938,17 @@ class PonZte extends PonBase {
      * @return void
      */
     public function pollGpon() {
+        if ($this->profile) {
+            $this->profile->start();
+        }
         $this->pollGponSignals();
 
         $this->pollInterfaces($this->snIndex);
         $this->pollDereg($this->snIndex);
 
         $this->pollSystem();
+        if ($this->profile) {
+            $this->profile->finish();
+        }
     }
 }
