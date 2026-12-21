@@ -22,6 +22,26 @@ abstract class PONZteHal {
     }
 
     /**
+     * Return the optional profile level for this OLT. An empty list allows
+     * all new ZTE collectors. Invalid levels never enable profiling.
+     *
+     * @param int $oltId
+     * @return int
+     */
+    public static function getProfileMode($oltId) {
+        global $ubillingConfig;
+        $mode = (string) $ubillingConfig->getAlterParam('ZTEPON_PROFILING', 0);
+        if (!in_array($mode, array('1', '2'), true) or !self::isNewCollectorEnabled() or $oltId <= 0) {
+            return (0);
+        }
+        $ids = trim($ubillingConfig->getAlterParam('ZTEPON_PROFILING_OLTS', ''));
+        if ($ids !== '' and !in_array((string) $oltId, array_map('trim', explode(',', $ids)), true)) {
+            return (0);
+        }
+        return ((int) $mode);
+    }
+
+    /**
      * @param array $oltParameters
      * @param array $snmpTemplates
      */
