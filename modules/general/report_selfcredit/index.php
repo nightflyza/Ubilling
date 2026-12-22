@@ -5,14 +5,25 @@ if (cfr('SCREPORT')) {
     $altCfg = $ubillingConfig->getAlter();
     if ($altCfg['SCREP_ENABLED']) {
 
+    /**
+     * I descend into forests long forgotten
+     * The naked trees united in perfect
+     * Melancholy,
+     * And I saw spirits dancing
+     * Swirling insane
+     * Their knowledge revealed to me
+    */
+
         class ReportSelfCredit {
 
             protected $data = array();
-            protected $chartdata = '';
+            protected $chartdata = array();
             protected $tabledata = '';
             protected $curyear = 0;
             protected $yearsumm = 0;
             protected $usertariffs = array();
+            protected $usercash = array();
+            protected $usercredits = array();
             protected $tariffstats = array();
             protected $yeardata = array();
 
@@ -23,11 +34,31 @@ if (cfr('SCREPORT')) {
                 } else {
                     $this->curyear = curyear();
                 }
+            }
 
-                //load actual month data
-                $this->loadData();
-                //load user tariffs
-                $this->loadTariffs();
+            /**
+             * Builds sargable payments WHERE for SCFEE rows in a year or month
+             *
+             * @param string $year
+             * @param string $month
+             *
+             * @return string
+             */
+            protected function getScFeeDateWhere($year, $month = '') {
+                $result = '';
+                $year = vf($year, 3);
+                if (!empty($year)) {
+                    if (!empty($month)) {
+                        $month = sprintf('%02d', vf($month, 3));
+                        $dateFrom = $year . '-' . $month . '-01 00:00:00';
+                        $dateTo = date('Y-m-d H:i:s', strtotime($dateFrom . ' +1 month'));
+                    } else {
+                        $dateFrom = $year . '-01-01 00:00:00';
+                        $dateTo = ($year + 1) . '-01-01 00:00:00';
+                    }
+                    $result = "`note` = 'SCFEE' AND `date` >= '" . $dateFrom . "' AND `date` < '" . $dateTo . "'";
+                }
+                return ($result);
             }
 
             /**
@@ -37,7 +68,7 @@ if (cfr('SCREPORT')) {
              */
             protected function loadData() {
                 $curmonth = date("m");
-                $query = "SELECT * from `payments` WHERE `note` LIKE 'SCFEE' AND `date` LIKE '" . $this->curyear . "-" . $curmonth . "%' ORDER BY `id` DESC";
+                $query = "SELECT `id`,`date`,`summ`,`login` FROM `payments` WHERE " . $this->getScFeeDateWhere($this->curyear, $curmonth) . " ORDER BY `id` DESC";
                 $alldata = simple_queryall($query);
 
                 if (!empty($alldata)) {
@@ -52,16 +83,28 @@ if (cfr('SCREPORT')) {
             }
 
             /**
-             * loads all users tariffs into protected usertariffs prop
-             * 
+             * Loads tariff, cash and credit only for logins present in current report data
+             *
              * @return void
              */
-            protected function loadTariffs() {
-                $query = "SELECT `login`,`Tariff` from `users`";
-                $all = simple_queryall($query);
-                if (!empty($all)) {
-                    foreach ($all as $io => $each) {
-                        $this->usertariffs[$each['login']] = $each['Tariff'];
+            protected function loadUsersMeta() {
+                $this->usertariffs = array();
+                $this->usercash = array();
+                $this->usercredits = array();
+                if (!empty($this->data)) {
+                    $loginSqlParts = array();
+                    foreach ($this->data as $io => $each) {
+                        $safeLogin = mysql_real_escape_string($each['login']);
+                        $loginSqlParts[$safeLogin] = "'" . $safeLogin . "'";
+                    }
+                    $query = "SELECT `login`,`Tariff`,`Cash`,`Credit` FROM `users` WHERE `login` IN (" . implode(',', $loginSqlParts) . ")";
+                    $all = simple_queryall($query);
+                    if (!empty($all)) {
+                        foreach ($all as $io => $each) {
+                            $this->usertariffs[$each['login']] = $each['Tariff'];
+                            $this->usercash[$each['login']] = $each['Cash'];
+                            $this->usercredits[$each['login']] = $each['Credit'];
+                        }
                     }
                 }
             }
@@ -79,7 +122,7 @@ if (cfr('SCREPORT')) {
             /**
              * returns protected property year
              * 
-             * @return array
+             * @return string
              */
             public function getYear() {
                 $result = $this->curyear;
@@ -89,8 +132,8 @@ if (cfr('SCREPORT')) {
             /**
              * returns summ of self credit payments by year/month
              * 
-             * @param $year target year
-             * @param $month month number
+             * @param string $year target year
+             * @param string $month month number
              * 
              * @return string
              */
@@ -106,8 +149,8 @@ if (cfr('SCREPORT')) {
             /**
              * returns count of self credit payments by year/month
              * 
-             * @param $year target year
-             * @param $month month number
+             * @param string $year target year
+             * @param string $month month number
              * 
              * @return string
              */
@@ -140,11 +183,13 @@ if (cfr('SCREPORT')) {
             /**
              * Loads current year payments from database into protected yeardata prop
              * 
+             * @param string $year target year
+             * 
              * @return void
              */
             protected function loadYearPayments($year) {
                 $year = vf($year);
-                $query = "SELECT `id`,`date`,`summ` from `payments` WHERE `date` LIKE '" . $year . "-%' AND `note` LIKE 'SCFEE'";
+                $query = "SELECT `id`,`date`,`summ` FROM `payments` WHERE " . $this->getScFeeDateWhere($year);
                 $all = simple_queryall($query);
                 if (!empty($all)) {
                     foreach ($all as $io => $each) {
@@ -202,10 +247,10 @@ if (cfr('SCREPORT')) {
              * @return string
              */
             public function render() {
-                $allAddress = zb_AddressGetFulladdresslist();
-                $allRealNames = zb_UserGetAllRealnames();
-                $allUserCash = zb_CashGetAllUsers();
-                $allUserCredits = zb_CreditGetAllUsers();
+                $this->loadData();
+                $this->loadUsersMeta();
+                $allAddress = zb_AddressGetFulladdresslistCached();
+                $allRealNames = zb_UserGetAllRealnamesCache();
                 $totalCount = 0;
                 $totalSumm = 0;
                 $result = '';
@@ -233,8 +278,8 @@ if (cfr('SCREPORT')) {
                                 $this->tariffstats[$usertariff] = 1;
                             }
                         }
-                        @$usercash = $allUserCash[$each['login']];
-                        @$usercredit = $allUserCredits[$each['login']];
+                        @$usercash = $this->usercash[$each['login']];
+                        @$usercredit = $this->usercredits[$each['login']];
 
                         $totalSumm = $totalSumm + $each['summ'];
                         $cells = wf_TableCell($each['id']);
@@ -265,12 +310,7 @@ if (cfr('SCREPORT')) {
              * @return string
              */
             public function renderMonthGraph() {
-                /*
-                 * Танцуй, пока тебе бреют череп,
-                 * Танцуй, пока тебе сверлят лоб.
-                 * Прыгнул карась на раскалённый берег,
-                 * Жги лезгинку – хоп, хоп.
-                 */
+           
                 $chartsOptions = "
                     'focusTarget': 'category',
                         'hAxis': {

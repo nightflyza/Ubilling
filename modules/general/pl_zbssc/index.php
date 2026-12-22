@@ -99,8 +99,13 @@ if (cfr('CREDIT')) {
                 $this->scLog->where('login', '=', $this->userLogin);
                 $tmpScData = $this->scLog->getAll('date');
 
-                $this->eventLog->where('event', 'LIKE', '%CHANGE Credit (' . $this->userLogin . ')%');
-                $tmpEventData = $this->eventLog->getAll('date');
+                $tmpEventData = array();
+                $ftLogin = ubRouting::filters($this->userLogin, 'login');
+                if (!empty($ftLogin)) {
+                    $this->eventLog->whereRaw('MATCH(`event`) AGAINST ("+(' . $ftLogin . ')" IN BOOLEAN MODE)');
+                    $this->eventLog->where('event', 'LIKE', '%CHANGE Credit (' . $this->userLogin . ')%');
+                    $tmpEventData = $this->eventLog->getAll('date');
+                }
                 $dataTmp = $tmpScData + $tmpEventData;
                 if (!empty($dataTmp)) {
                     ksort($dataTmp); //normal ordering
