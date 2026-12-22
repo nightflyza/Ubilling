@@ -35,7 +35,7 @@ class PonZteProfile {
         $this->signalColumn = ($template['signal']['SIGNALTYPE'] == 'ONURX') ? 'ONURXINDEX' : 'SIGINDEX';
         $columns = array('MACINDEX', 'SNINDEX', 'SIGINDEX', 'ONURXINDEX', 'DISTANCE', 'EPONSTATUS',
             'DEREGREASON', 'LASTDEREGTIME', 'DEREGREASONIFINDEX', 'LASTDEREGTIMEIFINDEX',
-            'INTERFACENAME', 'ALLCARDS', 'FDBINDEX', 'FDBINDEXAN', 'UPTIME', 'TEMPERATURE');
+            'INTERFACENAME', 'ALLCARDS', 'FDBINDEX', 'UPTIME', 'TEMPERATURE');
         foreach (array('signal', 'misc', 'onu_reg', 'system') as $section) {
             foreach ($columns as $column) {
                 if (!empty($template[$section][$column])) {

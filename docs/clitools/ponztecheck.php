@@ -303,32 +303,60 @@ checkPonZte(array('aa:bb:cc:dd:ee:ff' => array(1 => array('mac' => '00:01:02:03:
 $anFdb = '.1.3.6.1.4.1.3902.1082.40.10.2.1.2.1.50.1';
 checkPonZte(false, in_array($anFdb, $check->walks));
 
-// C300/C320 EPON V2: AN FDB keys use IF-MIB and ZxAnSubIfIndex, not MACINDEX.
-foreach (array('ZTE_300' => array('2428502272', '268959744', '1/12/1'),
-    'ZTE_320' => array('2416967936', '268435456', '1/1/1')) as $model => $port) {
-    list($packed, $ifIndex, $path) = $port;
-    $check = new PonZteCheck($model);
+$oldFdb = '.1.3.6.1.4.1.3902.1015.6.1.3.1.5.1';
+// C300/C320 V2.1.0 use different port numbers in IF-MIB and ZTE-AN-MAC-MIB.
+foreach (array('ZTE_300' => array('2428502272', '268959744', '285281281', '1/12/1'),
+    'ZTE_320' => array('2416967936', '268435456', '285278465', '1/1/1')) as $model => $port) {
+    list($packed, $ifIndex, $anIndex, $path) = $port;
+    $check = new PonZteCheck($model . '_v2');
     $check->rows[$ifName] = array($ifName . '.' . $ifIndex . ' = STRING: "epon_' . $path . '"',
         $ifName . '.268828672 = STRING: "gpon_1/8/1"');
     $check->addRows('signal', 'MACINDEX', array($packed => $mac));
-    if ($model == 'ZTE_320') {
-        $check->addRows('misc', 'FDBINDEX', array('0' => 'No Such Instance currently exists at this OID'));
-    }
-    $check->addRows('misc', 'FDBINDEXAN', array(
-        $ifIndex . '.268501248.101.0.1.2.3.4.5' => 'INTEGER: 1',
-        $ifIndex . '.134283264.102.0.1.2.3.4.6' => 'INTEGER: active(1)',
-        $ifIndex . '.268566784.103.0.1.2.3.4.7' => 'INTEGER: 1',
-        $ifIndex . '.0.104.0.1.2.3.4.8' => 'INTEGER: 1',
-        '268828672.268501248.105.0.1.2.3.4.9' => 'INTEGER: 1'
+    $check->addRows('misc', 'FDBINDEX', array(
+        $anIndex . '.268501248.101.0.1.2.3.4.5' => 'INTEGER: 1',
+        $anIndex . '.134283264.102.0.1.2.3.4.6' => 'INTEGER: active(1)',
+        $anIndex . '.268566784.103.0.1.2.3.4.7' => 'INTEGER: 1',
+        $anIndex . '.0.104.0.1.2.3.4.8' => 'INTEGER: 1',
+        '285279234.0.105.0.1.2.3.4.9' => 'INTEGER: 1',
+        '285280257.268501248.106.0.1.2.3.4.10' => 'INTEGER: 1',
+        ($anIndex + 16777216) . '.268501248.107.0.1.2.3.4.11' => 'INTEGER: 1',
+        $ifIndex . '.268501248.108.0.1.2.3.4.12' => 'INTEGER: 1'
     ));
     $check->pollEpon();
     $walks = array_count_values($check->walks);
     checkPonZte(1, $walks[$anFdb]);
+    checkPonZte(false, isset($walks[$oldFdb]));
     checkPonZte(array('00:11:22:33:44:55' => array(
         1 => array('mac' => '00:01:02:03:04:05', 'vlan' => '101'),
-        2 => array('mac' => '00:01:02:03:04:06', 'vlan' => '102')
+        2 => array('mac' => '00:01:02:03:04:06', 'vlan' => '102'),
+        3 => array('mac' => '00:01:02:03:04:0c', 'vlan' => '108')
     )), $check->cache('writeFdb'));
+
+    // No second walk even when the selected table is empty.
+    foreach (array($model => $oldFdb, $model . '_v2' => $anFdb) as $template => $expectedOid) {
+        $check = new PonZteCheck($template);
+        $check->addRows('signal', 'MACINDEX', array($packed => $mac));
+        $check->pollEpon();
+        checkPonZte(array($expectedOid), array_values(array_intersect($check->walks, array($oldFdb, $anFdb))));
+        checkPonZte(array(), $check->cache('writeFdb'));
+    }
 }
+
+// On a C320 an empty registration at 1/1/1:1 must not shift traffic onto ONU 2.
+$check = new PonZteCheck('ZTE_320_v2');
+$check->rows[$ifName] = array($ifName . '.268435456 = STRING: "epon_1/1/1"');
+$check->addRows('signal', 'MACINDEX', array('2416967936' => 'Hex-STRING: 00 00 00 00 00 00', '2416968192' => $mac));
+$check->addRows('misc', 'FDBINDEX', array(
+    '285278465.268501248.200.0.1.2.3.4.5' => 'INTEGER: 1',
+    '285278465.268566784.201.0.1.2.3.4.6' => 'INTEGER: 1'
+));
+$check->pollEpon();
+checkPonZte(array('00:11:22:33:44:55' => array(1 => array('mac' => '00:01:02:03:04:06', 'vlan' => '201'))), $check->cache('writeFdb'));
+
+// The packed index cannot choose between two shelves advertising the same slot/port.
+$check->rows[$ifName][] = $ifName . '.268435712 = STRING: "epon_2/1/1"';
+$check->pollEpon();
+checkPonZte(array(), $check->cache('writeFdb'));
 
 // ETGH and ETTO in the same chassis use different packed indexes.
 // The active registration must win even when the stale one is polled last.

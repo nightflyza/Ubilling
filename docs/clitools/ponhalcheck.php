@@ -311,6 +311,26 @@ foreach ($versions as $version) {
         }
     }
 }
+
+// Selecting a V2 template must preserve the original walks and writes in legacy mode.
+foreach (array('ZTE_300' => '2434728192', 'ZTE_320' => '2416968192') as $model => $index) {
+    $original = rcms_parse_ini_file('config/snmptemplates/' . $model, true);
+    $v2 = rcms_parse_ini_file('config/snmptemplates/' . $model . '_v2', true);
+    if ($v2['onu_reg'] !== $original['onu_reg'] or $v2['signal'] !== $original['signal']) {
+        throw new Exception('Unexpected V2 EPON registration or signal change');
+    }
+    $macOid = $original['signal']['MACINDEX'];
+    $sigOid = $original['signal']['SIGINDEX'] . $index;
+    $rows = array($macOid => $macOid . '.' . $index . ' = Hex-STRING: 00 11 22 33 44 55',
+        $sigOid => $sigOid . ' = STRING: "-21"', $original['misc']['ALLCARDS'] => '', $original['misc']['FDBINDEX'] => '');
+    $ubillingConfig = new PonHalCheckConfig(null);
+    SNMPHelper::$rows = $rows;
+    OLTAttractor::$writes = array();
+    $poller = new PonHalCheck($original);
+    $poller->pollOltSignal(1, true);
+    checkPonHal($v2, null, $rows, OLTAttractor::$writes);
+}
+
 // Minimal rendering and database helpers for the real ONU card and map lookup.
 function __($label) {
     return ($label);
