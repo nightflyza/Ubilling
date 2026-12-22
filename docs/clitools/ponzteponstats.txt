@@ -33,7 +33,7 @@ if ($zteIds) {
             $zteOids['AN-ONU'] = $zteAn . '10.2.3.3.1.6';
             $zteOids['AN-LastOfflineTime'] = $zteAn . '10.2.3.8.1.6';
             $zteOids['AN-LastOfflineReason'] = $zteAn . '10.2.3.8.1.7';
-        } elseif ($zteC6 or in_array($zteModel, array('ZTE_220', 'ZTE_300', 'ZTE_320'))) {
+        } elseif ($zteC6 or in_array($zteModel, array('ZTE_220', 'ZTE_300', 'ZTE_300_v2', 'ZTE_320', 'ZTE_320_v2'))) {
             $zteAdmin = $zteC6 ? $zteAn . '30.4.1.' : $zteLegacy . '7.4.1.';
             $zteOids = array(
                 'ONU' => $zteC6 ? $zteAdmin . '7' : $zteLegacy . '1.1.1.1.4',

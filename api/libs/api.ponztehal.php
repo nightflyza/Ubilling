@@ -50,6 +50,13 @@ abstract class PONZteHal {
         if (self::isNewCollectorEnabled()) {
             $this->collector = new PonZte($oltParameters, $snmpTemplates);
         } else {
+            // A V2 EPON template can still be selected after a rollback.
+            $modelId = $oltParameters['MODELID'];
+            if (isset($snmpTemplates[$modelId]['legacy']['FDBINDEX'], $snmpTemplates[$modelId]['legacy']['DEVICE'])) {
+                $legacy = $snmpTemplates[$modelId]['legacy'];
+                $snmpTemplates[$modelId]['misc']['FDBINDEX'] = $legacy['FDBINDEX'];
+                $snmpTemplates[$modelId]['define']['DEVICE'] = $legacy['DEVICE'];
+            }
             $this->collector = new PonZteLegacy($oltParameters, $snmpTemplates);
         }
     }
