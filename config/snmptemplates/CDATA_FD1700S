@@ -36,7 +36,7 @@ INTERFACEADDPONPREFIX=""
 
 DEREGREASON=".1.3.6.1.4.1.17409.2.8.4.1.1.103"
 DEREGVALUE="STRING:"
-;Optional: render native dying-gasp/LOS/-- as legacy "Power off"/"Wire down"/"No Reason"
+;Optional: render native dying-gasp/LOS/-- as legacy "Power off"/"Wire down"/"No Reason" as BDCOM-like
 ;DEREGREASON_LEGACY_RENDER="1"
 
 LASTALIVETIME=".1.3.6.1.4.1.17409.2.8.4.1.1.12"
