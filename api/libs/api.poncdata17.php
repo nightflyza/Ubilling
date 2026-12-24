@@ -90,7 +90,8 @@ class PONCdata17 extends PONProto {
                                                          $this->snmpTemplates[$oltModelId]['misc']['DEREGREASON'],
                                                          '',
                                                          '"', self::SNMPCACHE);
-                    $this->lastDeregParseCdata17($oltid, $lastDeregIndex, $macIndexProcessed);
+                    $deregLegacyRender = (!empty($this->snmpTemplates[$oltModelId]['misc']['DEREGREASON_LEGACY_RENDER'])) ? true : false;
+                    $this->lastDeregParseCdata17($oltid, $lastDeregIndex, $macIndexProcessed, $deregLegacyRender);
                 }
             }
         }
@@ -282,10 +283,11 @@ class PONCdata17 extends PONProto {
      * @param int   $oltid
      * @param array $deregIndex
      * @param array $macIndexProcessed
+     * @param bool  $deregLegacyRender render native reasons as legacy Ubilling labels
      *
      * @return void
      */
-    protected function lastDeregParseCdata17($oltid, $deregIndex, $macIndexProcessed) {
+    protected function lastDeregParseCdata17($oltid, $deregIndex, $macIndexProcessed, $deregLegacyRender = false) {
         $oltid = vf($oltid, 3);
         $deregTmp = array();
         $result = array();
@@ -309,7 +311,21 @@ class PONCdata17 extends PONProto {
             'reboot' => '"#000000"',
             'omcc-down' => '"#000000"',
             'lcdg' => '"#000000"',
-            'normal' => '"#00B20E"'
+            'normal' => '"#00B20E"',
+            'no reason' => '"#000000"'
+        );
+
+        $deregLegacyRenderMap = array(
+            'dying-gasp' => 'Power off',
+            'dying gasp' => 'Power off',
+            'power-off' => 'Power off',
+            'power off' => 'Power off',
+            'los' => 'Wire down',
+            'losi' => 'Wire down',
+            'pon-los' => 'Wire down',
+            'wire down' => 'Wire down',
+            '--' => 'No Reason',
+            '-' => 'No Reason'
         );
 
         if ((!empty($deregIndex)) and (!empty($macIndexProcessed))) {
@@ -322,6 +338,13 @@ class PONCdata17 extends PONProto {
                     $deregKey = strtolower($lastDeregRaw);
                     $txtColor = '"#000000"';
                     $deregText = $lastDeregRaw;
+
+                    if ($deregLegacyRender) {
+                        if (isset($deregLegacyRenderMap[$deregKey])) {
+                            $deregText = $deregLegacyRenderMap[$deregKey];
+                            $deregKey = strtolower($deregText);
+                        }
+                    }
 
                     if (isset($deregColorsMap[$deregKey])) {
                         $txtColor = $deregColorsMap[$deregKey];
