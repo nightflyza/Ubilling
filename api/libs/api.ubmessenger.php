@@ -426,7 +426,7 @@ class UBMessenger {
     /**
      * Returns self-refreshing contacts list
      *
-     * @return void
+     * @return string
      */
     protected function renderZenContacts() {
         $this->contactsFlow = new ZenFlow(self::SCOPE_CONTACTS, $this->renderContactList(), $this->refreshContacts);
@@ -476,7 +476,7 @@ class UBMessenger {
     /**
      * Deletes message by its ID
      * 
-     * @param int $msgid   message id from messages database
+     * @param int $msgId   message id from messages database
      * 
      * @return void
      */

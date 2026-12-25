@@ -219,7 +219,7 @@ class WatchDog {
      * stores sms for deffered sending via senddog
      * 
      * @param string $number - number to send sms in internaitional format
-     * @message string $message in utf8 encoding
+     * @param string $message in utf8 encoding
      * 
      * @return array
      */
@@ -244,7 +244,7 @@ class WatchDog {
     /**
      * ugly hack to dirty input data filtering with multiple DB links
      * 
-     * @param $string - string to filter
+     * @param string $string - string to filter
      * 
      * @return string
      */

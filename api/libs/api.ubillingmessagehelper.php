@@ -26,6 +26,8 @@ class UbillingMessageHelper {
 
     /**
      * Sets localized string as default deletion warning
+     * 
+     * @return void
      */
     protected function setDeleteAlert() {
         $this->deleteAlert = __('Removing this may lead to irreparable results');
@@ -33,6 +35,8 @@ class UbillingMessageHelper {
 
     /**
      * Sets localized string as default edit warning
+     * 
+     * @return void
      */
     protected function setEditAlert() {
         $this->editAlert = __('Are you serious');

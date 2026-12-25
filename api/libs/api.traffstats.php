@@ -884,8 +884,6 @@ class TraffStats {
     /**
      * Generates user`s traffic full statistics report
      * 
-     * @param string $login
-     * 
      * @return string
      */
     public function renderUserTraffStats() {
