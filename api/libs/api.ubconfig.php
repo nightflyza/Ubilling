@@ -5,10 +5,32 @@
  */
 class UbillingConfig {
 
-    //stores system configs
+    /**
+     * Contains alter.ini config as key=>value
+     *
+     * @var array
+     */
     protected $alterCfg = array();
+
+    /**
+     * Contains billing.ini config as key=>value
+     *
+     * @var array
+     */
     protected $billingCfg = array();
+
+    /**
+     * Contains photostorage.ini config as key=>value
+     *
+     * @var array
+     */
     protected $photoCfg = array();
+
+    /**
+     * Contains ymaps.ini config as key=>value
+     *
+     * @var array
+     */
     protected $ymapsCfg = array();
 
     public function __construct() {
@@ -17,7 +39,7 @@ class UbillingConfig {
     }
 
     /**
-     * loads system wide alter.ini to private alterCfg prop
+     * Preloads system wide alter.ini to private alterCfg prop
      * 
      * @return void
      */
@@ -26,7 +48,7 @@ class UbillingConfig {
     }
 
     /**
-     * getter of private alterCfg prop
+     * Getter of private alterCfg property. Contains system alter.ini config as key=>value
      * 
      * @return array
      */
@@ -35,10 +57,11 @@ class UbillingConfig {
     }
 
     /**
-     * Parameter getter for alterCfg
-     * Returns $parameter from alter.ini or FALSE if parameter not defined
-     * May return $retValIfParamEmptyOrNotExists value, instead of searched $parameter
-     * if searched $parameter is FALSE (but NOT NULL) or not defined
+     * Parameter getter for alterCfg config keys
+     * 
+     * Returns from alter config keys or FALSE if parameter not defined
+     * May return $retValIfParamEmptyOrNotExists value, instead of searched $param
+     * if searched $param is FALSE (but NOT NULL) or not defined
      *
      * @param mixed $param
      * @param mixed $retValIfParamEmptyOrNotExists
@@ -56,7 +79,7 @@ class UbillingConfig {
     }
 
     /**
-     * loads system wide billing.ini to private alterCfg prop
+     * Preloads system wide billing.ini to private billingCfg property
      * 
      * @return void
      */
@@ -65,7 +88,7 @@ class UbillingConfig {
     }
 
     /**
-     * getter of private billingCfg prop
+     * Getter of private billingCfg property. Contains system billing.ini config as key=>value
      * 
      * @return array
      */
@@ -74,7 +97,7 @@ class UbillingConfig {
     }
 
     /**
-     * loads system ymaps.ini to private ymapsCfg prop
+     * Preloads system wide ymaps.ini to private ymapsCfg property
      * 
      * @return void
      */
@@ -83,7 +106,7 @@ class UbillingConfig {
     }
 
     /**
-     * getter of private ymapsCfg prop
+     * Getter of private ymapsCfg property. Contains system ymaps.ini config as key=>value
      * 
      * @return array
      */
@@ -116,5 +139,3 @@ class UbillingConfig {
     }
 
 }
-
-?>
