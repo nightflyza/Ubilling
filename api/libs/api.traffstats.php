@@ -609,7 +609,7 @@ class TraffStats {
      *
      * @param string $explictUrl base64 encoded base charts URL
      * 
-     * @return void
+     * @return string|void
      */
     public function renderExplictChartsForm($explictUrl) {
         $result = '';
