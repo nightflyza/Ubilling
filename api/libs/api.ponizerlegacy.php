@@ -54,7 +54,7 @@ class PONizerLegacy extends PONizer {
             $lastDeregCacheAvail = $this->oltData->isDeregsAvailable();
             if (!empty($lastDeregCacheAvail)) {
                 $lastDeregCacheAvail = true;
-                $this->loadLastDeregCache();
+                $this->loadLastDeregCache($OltId);
             } else {
                 $lastDeregCacheAvail = false;
             }
@@ -145,11 +145,7 @@ class PONizerLegacy extends PONizer {
                     }
 
                     if ($lastDeregCacheAvail) {
-                        if ($ONUIsOffline) {
-                            $data[] = @$this->lastDeregCache[$each['mac']];
-                        } else {
-                            $data[] = '';
-                        }
+                        $data[] = $this->getLastDeregReason($each, $ONUIsOffline);
                     }
 
                     $data[] = $userLink;

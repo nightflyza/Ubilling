@@ -125,6 +125,20 @@ class PONizer {
     protected $lastDeregCache = array();
 
     /**
+     * Does this template report the last event even after the ONU reconnects?
+     *
+     * @var bool
+     */
+    protected $hasDeregHistory = false;
+
+    /**
+     * Show the last deregistration after the ONU reconnects.
+     *
+     * @var bool
+     */
+    protected $showDeregOnline = true;
+
+    /**
      * Contains ONU indexes cache as mac=>oltid
      *
      * @var array
@@ -462,6 +476,7 @@ class PONizer {
     const KEY_ONULISTAJ = 'ONULISTAJ_';
     const SNMP_TEMPLATES_PATH = 'config/snmptemplates/';
     const SNMP_PRIVATE_TEMPLATES_PATH = 'documents/mysnmptemplates/';
+    const ELTEX_ENTERPRISE_PREFIX = '1.3.6.1.4.1.35265.';
 
     /**
      * Some URLs here
@@ -549,6 +564,7 @@ class PONizer {
      */
     protected function loadAlter() {
         $this->altCfg = $this->ubConfig->getAlter();
+        $this->showDeregOnline = (bool) $this->ubConfig->getAlterParam('ZTEPON_SHOW_DEREG_ONLINE', 1);
     }
 
     /**
@@ -806,6 +822,34 @@ class PONizer {
     }
 
     /**
+     * Older HAL templates referenced the shared PonZte class directly.
+     * Keep their vendor-specific polling methods when upgrading the collectors.
+     *
+     * @param array $signal
+     * @param string $method
+     *
+     * @return string
+     */
+    protected function getHalCollectorName($signal, $method) {
+        $name = $signal['COLLECTORNAME'];
+        if (strtolower($name) == 'ponzte') {
+            switch (strtolower($method)) {
+                case 'huaweipollgpon':
+                    return ('PONHuaweiGpon');
+                case 'pollgpon':
+                    // Private copies of Eltex-LTP can have a different device name.
+                    if (isset($signal['SNINDEX']) and strpos(ltrim($signal['SNINDEX'], '.'), self::ELTEX_ENTERPRISE_PREFIX) === 0) {
+                        return ('PONEltexGpon');
+                    }
+                    return ('PONZteGpon');
+                case 'pollepon':
+                    return ('PONZteEpon');
+            }
+        }
+        return ($name);
+    }
+
+    /**
      * Performs OLT device polling via PON HAL instance
      *
      * @param int $oltid Existing OLT id to perform polling
@@ -854,12 +898,11 @@ class PONizer {
                                  * Switchable OLT devices polling abstraction layer
                                  */
                                 case 'HAL':
-                                    //setting collector class name
-                                    $collectorName = $this->snmpTemplates[$oltModelId]['signal']['COLLECTORNAME'];
                                     //setting optional primary collector method name to call
                                     if (isset($this->snmpTemplates[$oltModelId]['signal']['COLLECTORMETHOD'])) {
                                         $collectorMethod = $this->snmpTemplates[$oltModelId]['signal']['COLLECTORMETHOD'];
                                     }
+                                    $collectorName = $this->getHalCollectorName($this->snmpTemplates[$oltModelId]['signal'], $collectorMethod);
                                     break;
                                 /**
                                  * Following cases is legacy for old or custom device templates 
@@ -900,7 +943,7 @@ class PONizer {
                                  * ZTE-like EPON OLTs polling
                                  */
                                 case 'ZTE':
-                                    $collectorName = 'PonZte';
+                                    $collectorName = 'PONZteEpon';
                                     $collectorMethod = 'pollEpon';
                                     $oltParameters['TYPE'] = 'EPON';
 
@@ -909,15 +952,15 @@ class PONizer {
                                  * ZTE GPON OLTs polling
                                  */
                                 case 'ZTE_GPON':
-                                    $collectorName = 'PonZte';
+                                    $collectorName = 'PONZteGpon';
                                     $collectorMethod = 'pollGpon';
                                     $oltParameters['TYPE'] = 'GPON';
                                     break;
                                 /**
-                                 * Huawei EPON OLTs polling
+                                 * Huawei GPON OLTs polling
                                  */
                                 case 'HUAWEI_GPON':
-                                    $collectorName = 'PonZte';
+                                    $collectorName = 'PONHuaweiGpon';
                                     $collectorMethod = 'huaweiPollGpon';
                                     $oltParameters['TYPE'] = 'GPON';
                                     break;
@@ -1589,10 +1632,11 @@ class PONizer {
     public function flushOnuAjListCache($oltId) {
         if ($this->onuCacheTimeout) {
             if (!empty($oltId)) {
+                $listKey = UbillingCache::CACHE_PREFIX . self::KEY_ONULISTAJ . $oltId;
                 $allCacheKeys = $this->cache->getAllcache();
                 if (!empty($allCacheKeys)) {
                     foreach ($allCacheKeys as $io => $eachKey) {
-                        if ((UbillingCache::CACHE_PREFIX . self::KEY_ONULISTAJ . $oltId) == $eachKey) {
+                        if ($eachKey == $listKey or strpos($eachKey, $listKey . '_') === 0) {
                             $cleanKey = str_replace(UbillingCache::CACHE_PREFIX, '', $eachKey);
                             $this->cache->delete($cleanKey);
                         }
@@ -2288,8 +2332,8 @@ class PONizer {
         if (isset($this->allOnu[$onuId])) {
             $this->loadInterfaceCache();
             $this->loadDistanceCache();
-            $this->loadLastDeregCache();
             $onuData = $this->allOnu[$onuId];
+            $this->loadLastDeregCache($onuData['oltid']);
             $onuMiscStats = '';
 
             // interface
@@ -2314,16 +2358,11 @@ class PONizer {
                 }
             }
 
-            //last dereg reason
-            if ($offlineFlag) {
-                $offlineIcon = wf_img_sized('skins/offline_icon.png', __('Last dereg reason'), '12');
-                if (isset($this->lastDeregCache[$onuData['mac']])) {
-                    $onuMiscStats .= $offlineIcon . ' ' . $this->lastDeregCache[$onuData['mac']] . ' ';
-                } else {
-                    if (isset($this->lastDeregCache[$onuData['serial']])) {
-                        $onuMiscStats .= $offlineIcon . ' ' . $this->lastDeregCache[$onuData['serial']] . ' ';
-                    }
-                }
+            $lastDereg = $this->getLastDeregReason($onuData, $offlineFlag);
+            if ($lastDereg != '') {
+                $label = htmlspecialchars(__('Last dereg reason'), ENT_QUOTES, 'UTF-8');
+                $onuMiscStats .= wf_tag('img', false, '', 'src="skins/offline_icon.png" width="12" border="0" alt="' . $label . '" title="' . $label . '"');
+                $onuMiscStats .= ' ' . $lastDereg . ' ';
             }
 
             //polling time here
@@ -2666,85 +2705,116 @@ class PONizer {
     }
 
     /**
-     * Renders ONU signal history chart
+     * Keep the existing MAC priority and fall back to serial-based histories.
+     *
+     * @param array $onu
+     *
+     * @return string
+     */
+    protected static function getOnuHistoryFile($onu) {
+        foreach (array('mac', 'serial') as $field) {
+            if (!empty($onu[$field])) {
+                $file = self::ONUSIG_PATH . md5($onu[$field]);
+                if (is_file($file) and is_readable($file)) {
+                    return ($file);
+                }
+            }
+        }
+        return ('');
+    }
+
+    /**
+     * Stream two-column CSV without modifying the collector's history.
+     * Dygraphs treats the first row as labels and empty readings as gaps.
+     *
+     * @param resource $handle
+     * @param string $prefix
+     *
+     * @return void
+     */
+    protected static function outputOnuHistory($handle, $prefix) {
+        $length = strlen($prefix);
+        echo "Time,Signal\n";
+        while (($line = fgets($handle)) !== false) {
+            if ($length and strncmp($line, $prefix, $length) != 0) {
+                continue;
+            }
+            if (!preg_match('/^(\d{4})-(\d{2})-(\d{2}) ([01]\d|2[0-3]):[0-5]\d:[0-5]\d,/', $line, $date)
+                or !checkdate($date[2], $date[3], $date[1])) {
+                continue;
+            }
+            $level = trim(substr($line, strlen($date[0])));
+            if (!is_numeric($level) or !is_finite((float) $level)) {
+                $level = '';
+            }
+            echo $date[0] . $level . "\n";
+        }
+    }
+
+    /**
+     * Serve a chart from the authorized PON or branch view. Fetch just one
+     * ONU instead of loading the inventory for each graph request.
+     *
+     * @param int $onuId
+     * @param string $period
+     * @param bool $branchView
+     *
+     * @return void
+     */
+    public static function ajaxOnuSignalHistory($onuId, $period, $branchView = false) {
+        global $branchControl;
+        $periods = array('day' => curdate() . ' ', 'month' => curmonth() . '-', 'all' => '');
+        if (!is_scalar($onuId) or !preg_match('/^[1-9]\d*$/D', $onuId) or !is_string($period) or !isset($periods[$period])) {
+            header('HTTP/1.1 400 Bad Request');
+            die();
+        }
+
+        $onuDb = new NyanORM(self::TABLE_ONUS);
+        $onuDb->selectable('mac,serial,login');
+        $onuDb->where('id', '=', $onuId);
+        $onus = $onuDb->getAll();
+        $file = '';
+        if (!empty($onus)) {
+            $onu = reset($onus);
+            if (!$branchView or (isset($branchControl) and $branchControl->isMyUser($onu['login']))) {
+                $file = self::getOnuHistoryFile($onu);
+            }
+        }
+        $handle = $file ? @fopen($file, 'rb') : false;
+        if (!$handle) {
+            header('HTTP/1.1 404 Not Found');
+            die();
+        }
+
+        header('Content-Type: text/csv; charset=UTF-8');
+        header('Cache-Control: private, no-store');
+        self::outputOnuHistory($handle, $periods[$period]);
+        fclose($handle);
+        die();
+    }
+
+    /**
+     * Renders ONU signal history charts
      *
      * @param int $onuId
      * @return string
      */
     protected function onuSignalHistory($onuId, $ShowTitle = false, $ShowXLabel = false, $ShowYLabel = false, $ShowRangeSelector = false) {
-        $billCfg = $this->ubConfig->getBilling();
-        $chartsWidth = '90%';
-        $chartsHeight = '300';
-        if ($this->ONUChartsSpoilerClosed) {
-            $chartsWidth = '800';
-        }
         $onuId = ubRouting::filters($onuId, 'int');
-        $result = '';
-        if (isset($this->allOnu[$onuId])) {
-            //not empty MAC
-            if ($this->allOnu[$onuId]['mac']) {
-                if (file_exists(self::ONUSIG_PATH . md5($this->allOnu[$onuId]['mac']))) {
-                    $historyKey = self::ONUSIG_PATH . md5($this->allOnu[$onuId]['mac']);
-                    $historyKeyMonth = self::ONUSIG_PATH . md5($this->allOnu[$onuId]['mac']) . '_month';
-                } elseif (file_exists(self::ONUSIG_PATH . md5($this->allOnu[$onuId]['serial']))) {
-                    $historyKey = self::ONUSIG_PATH . md5($this->allOnu[$onuId]['serial']);
-                    $historyKeyMonth = self::ONUSIG_PATH . md5($this->allOnu[$onuId]['serial']) . '_month';
-                } else {
-                    $historyKey = '';
-                    $historyKeyMonth = '';
-                }
-                if (!empty($historyKey)) {
-                    $curdate = curdate();
-                    $curmonth = curmonth() . '-';
-                    $getMonthDataCmd = $billCfg['CAT'] . ' ' . $historyKey . ' | ' . $billCfg['GREP'] . ' ' . $curmonth;
-                    $rawData = shell_exec($getMonthDataCmd);
-                    $result .= wf_delimiter();
-                    //current day signal levels
-                    $todaySignal = '';
+        if (empty($this->allOnu[$onuId]) or !self::getOnuHistoryFile($this->allOnu[$onuId])) {
+            return ('');
+        }
 
-                    if (!empty($rawData)) {
-                        $todayTmp = explodeRows($rawData);
-                        if (!empty($todayTmp)) {
-                            foreach ($todayTmp as $io => $each) {
-                                if (ispos($each, $curdate)) {
-                                    $todaySignal .= $each . "\n";
-                                }
-                            }
-                        }
-                    }
-
-                    $GraphTitle = ($ShowTitle) ? __('Today') : '';
-                    $GraphXLabel = ($ShowXLabel) ? __('Time') : '';
-                    $GraphYLabel = ($ShowYLabel) ? __('Signal') : '';
-                    $result .= wf_Graph($todaySignal, $chartsWidth, $chartsHeight, false, $GraphTitle, $GraphXLabel, $GraphYLabel, $ShowRangeSelector);
-                    $result .= wf_delimiter(2);
-
-                    //current month signal levels
-                    $monthSignal = '';
-                    $curmonth = curmonth();
-                    if (!empty($rawData)) {
-                        $monthTmp = explodeRows($rawData);
-                        if (!empty($monthTmp)) {
-                            foreach ($monthTmp as $io => $each) {
-                                if (ispos($each, $curmonth)) {
-                                    $monthSignal .= $each . "\n";
-                                }
-                            }
-                        }
-                    }
-
-                    $GraphTitle = ($ShowTitle) ? __('Monthly graph') : '';
-                    $GraphXLabel = ($ShowXLabel) ? __('Date') : '';
-                    file_put_contents($historyKeyMonth, $monthSignal);
-                    $result .= wf_GraphCSV($historyKeyMonth, $chartsWidth, $chartsHeight, false, $GraphTitle, $GraphXLabel, $GraphYLabel, $ShowRangeSelector);
-                    $result .= wf_delimiter(2);
-
-                    //all time signal history
-                    $GraphTitle = ($ShowTitle) ? __('All time graph') : '';
-                    $result .= wf_GraphCSV($historyKey, $chartsWidth, $chartsHeight, false, $GraphTitle, $GraphXLabel, $GraphYLabel, $ShowRangeSelector);
-                    $result .= wf_delimiter();
-                }
-            }
+        $chartsWidth = $this->ONUChartsSpoilerClosed ? '800' : '90%';
+        $baseUrl = (ubRouting::get('module') == 'pl_branchesonuview') ? '?module=pl_branchesonuview' : self::URL_ME;
+        $baseUrl .= '&onuid=' . $onuId . '&ajaxonusignal=';
+        $GraphYLabel = $ShowYLabel ? __('Signal') : '';
+        $result = wf_delimiter();
+        foreach (array('day' => __('Today'), 'month' => __('Monthly graph'), 'all' => __('All time graph')) as $period => $title) {
+            $GraphTitle = $ShowTitle ? $title : '';
+            $GraphXLabel = $ShowXLabel ? (($period == 'day') ? __('Time') : __('Date')) : '';
+            $result .= wf_GraphCSV($baseUrl . $period, $chartsWidth, '300', false, $GraphTitle, $GraphXLabel, $GraphYLabel, $ShowRangeSelector);
+            $result .= wf_delimiter(($period == 'all') ? 1 : 2);
         }
         return ($result);
     }
@@ -3159,6 +3229,31 @@ class PONizer {
     }
 
     /**
+     * Match the polling route, including older templates that name PonZte.
+     * Never expose a previous profile after an OLT changes vendor.
+     *
+     * @param int $oltId
+     * @return bool
+     */
+    protected function hasZteProfile($oltId) {
+        if (empty($this->altCfg['ZTEPON_PROFILING']) or !isset($this->allOltDevices[$oltId], $this->allOltSnmp[$oltId])) {
+            return (false);
+        }
+        $modelId = $this->allOltSnmp[$oltId]['modelid'];
+        if (empty($this->snmpTemplates[$modelId]['signal']['SIGNALMODE'])) {
+            return (false);
+        }
+        $signal = $this->snmpTemplates[$modelId]['signal'];
+        $zte = in_array($signal['SIGNALMODE'], array('ZTE', 'ZTE_GPON'));
+        if ($signal['SIGNALMODE'] == 'HAL' and !empty($signal['COLLECTORNAME'])) {
+            $method = isset($signal['COLLECTORMETHOD']) ? $signal['COLLECTORMETHOD'] : 'collect';
+            $name = $this->getHalCollectorName($signal, $method);
+            $zte = in_array(strtolower($name), array('ponzteepon', 'ponztegpon'));
+        }
+        return ($zte and PONZteHal::getProfileMode($oltId));
+    }
+
+    /**
      * Renders OLT stats
      *
      * @return string
@@ -3203,6 +3298,14 @@ class PONizer {
         $result = '';
         $result .= $statsControls;
         $result .= wf_tag('br');
+
+        $profileUrl = self::URL_ME . '&oltstats=true&pollstats=true&zteprofile=';
+        $profileId = ubRouting::get('zteprofile', 'int');
+        if ($profileId and ubRouting::checkGet('pollstats') and $this->hasZteProfile($profileId)) {
+            $result .= wf_tag('h3') . $this->allOltDevices[$profileId] . ' · ZTE · ' . __('Performance') . wf_tag('h3', true);
+            $result .= PonZteProfile::render($profileId, $profileUrl . $profileId, ubRouting::get('zterun', 'int'));
+            return ($result);
+        }
 
         foreach ($this->allOltDevices as $oltId => $eachOltData) {
             if (isset($oltOnuCounters[$oltId])) {
@@ -3497,6 +3600,9 @@ class PONizer {
                                 }
                             }
 
+                            if ($this->hasZteProfile($oltId)) {
+                                $oltModelLabel .= ' ' . wf_Link($profileUrl . $oltId, 'ZTE · ' . __('Performance'), false, 'ubButton');
+                            }
                             $cells = wf_TableCell($oltId);
                             $cells .= wf_TableCell($this->allOltDevices[$oltId]);
                             $cells .= wf_TableCell($oltModelLabel);
@@ -3615,12 +3721,127 @@ class PONizer {
     }
 
     /**
+     * @param int $oltId
+     *
+     * @return bool
+     */
+    protected function hasOltDeregHistory($oltId) {
+        if (!isset($this->allOltSnmp[$oltId])) {
+            return (false);
+        }
+        $modelId = $this->allOltSnmp[$oltId]['modelid'];
+        return (!empty($this->snmpTemplates[$modelId]['misc']['DEREGSHOWONLINE']));
+    }
+
+    /**
+     * Keep historical events separate from collectors reporting current outages.
+     * The same serial or MAC may also have an old registration on another OLT.
+     *
+     * @param int $oltId
+     * @param bool $offlineOnly
+     *
+     * @return array|false false for collectors without event history
+     */
+    protected function getOltDeregHistory($oltId, $offlineOnly = false) {
+        if (!$this->hasOltDeregHistory($oltId)) {
+            return (false);
+        }
+        $modelId = $this->allOltSnmp[$oltId]['modelid'];
+        $signal = $this->snmpTemplates[$modelId]['signal'];
+        if (!empty($signal['COLLECTORNAME']) and stripos($signal['COLLECTORNAME'], 'PONZte') === 0 and !PONZteHal::isNewCollectorEnabled()) {
+            // Ignore the new collector's cache after a rollback to legacy.
+            return (array());
+        }
+        $olt = new OLTAttractor($oltId);
+        $events = $olt->readDeregs();
+        if (empty($events)) {
+            return (array());
+        }
+        if ($offlineOnly) {
+            $offline = array_keys((array) $olt->readSignals(), self::NO_SIGNAL, true);
+            $events = array_intersect_key($events, array_flip($offline));
+        }
+        return ($events);
+    }
+
+    /**
+     * @param array $onuData
+     *
+     * @return string
+     */
+    protected function getDeregKey($onuData) {
+        if ($this->getOltOnuRenderMode($onuData['oltid']) == 'serial') {
+            return (strtoupper((string) $onuData['serial']));
+        }
+        return (strtolower((string) $onuData['mac']));
+    }
+
+    /**
      * Loads ONU last dereg reasons cache
+     *
+     * @param int $oltId
      *
      * @return void
      */
-    protected function loadLastDeregCache() {
-        $this->lastDeregCache = $this->reviewDataSet($this->oltData->getDeregsAll());
+    protected function loadLastDeregCache($oltId = 0) {
+        $this->lastDeregCache = $this->getOltDeregHistory($oltId);
+        $this->hasDeregHistory = is_array($this->lastDeregCache);
+        if (!$this->hasDeregHistory) {
+            $this->lastDeregCache = $this->reviewDataSet($this->oltData->getDeregsAll());
+        }
+    }
+
+    /**
+     * Keep the map filter value plain and highlight only the reason in the UI.
+     * A timestamp without a reason needs no styling.
+     *
+     * @param string $event
+     *
+     * @return array
+     */
+    protected function formatOfflineDereg($event) {
+        $reason = preg_replace('/(?:^| )\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/D', '', $event);
+        $styled = $event;
+        if ($reason != '') {
+            $styled = wf_tag('font', false, '', 'color="' . self::COLOR_BAD . '"') . $reason . wf_tag('font', true);
+            $styled .= substr($event, strlen($reason));
+        }
+        return (array('raw' => strip_tags($reason != '' ? $reason : $event), 'styled' => $styled));
+    }
+
+    /**
+     * Returns the latest event without changing the ONU's current signal state.
+     *
+     * @param array $onuData
+     * @param bool $offline
+     *
+     * @return string
+     */
+    protected function getLastDeregReason($onuData, $offline) {
+        if ($this->hasDeregHistory) {
+            if (!$offline and !$this->showDeregOnline) {
+                return ('');
+            }
+            $key = $this->getDeregKey($onuData);
+            if (isset($this->lastDeregCache[$key])) {
+                $event = $this->lastDeregCache[$key];
+                if ($offline) {
+                    $formatted = $this->formatOfflineDereg($event);
+                    return ($formatted['styled']);
+                }
+                return ($event);
+            }
+            return ('');
+        }
+        if ($offline) {
+            if (isset($this->lastDeregCache[$onuData['mac']])) {
+                return ($this->lastDeregCache[$onuData['mac']]);
+            }
+            if (isset($this->lastDeregCache[$onuData['serial']])) {
+                return ($this->lastDeregCache[$onuData['serial']]);
+            }
+        }
+        return ('');
     }
 
     /**
@@ -3866,7 +4087,12 @@ class PONizer {
 
         //try to get all data from cache
         if ($this->onuCacheTimeout) {
-            $ajData = $this->cache->get(self::KEY_ONULISTAJ . $OltId, $this->onuCacheTimeout);
+            // Cached JSON already contains the rendered reason and its visibility.
+            $listKey = self::KEY_ONULISTAJ . $OltId;
+            if ($this->hasOltDeregHistory($OltId)) {
+                $listKey .= PONZteHal::isNewCollectorEnabled() ? ($this->showDeregOnline ? '_history' : '_offline') : '_legacy';
+            }
+            $ajData = $this->cache->get($listKey, $this->onuCacheTimeout);
             if (!empty($ajData)) {
                 $fromCache = true;
             }
@@ -3907,7 +4133,7 @@ class PONizer {
 
             $lastDeregCacheAvail = $this->oltData->isDeregsAvailable();
             if ($lastDeregCacheAvail) {
-                $this->loadLastDeregCache();
+                $this->loadLastDeregCache($OltId);
             }
 
             if (!empty($OnuByOLT)) {
@@ -4035,19 +4261,7 @@ class PONizer {
                         }
 
                         if ($lastDeregCacheAvail) {
-                            if ($ONUIsOffline) {
-                                $deregReason = '';
-                                if (isset($this->lastDeregCache[$each['mac']])) {
-                                    $deregReason = $this->lastDeregCache[$each['mac']];
-                                } else {
-                                    if (isset($this->lastDeregCache[$each['serial']])) {
-                                        $deregReason = $this->lastDeregCache[$each['serial']];
-                                    }
-                                }
-                                $data[] = $deregReason;
-                            } else {
-                                $data[] = '';
-                            }
+                            $data[] = $this->getLastDeregReason($each, $ONUIsOffline);
                         }
 
                         $data[] = $userLink;
@@ -4066,7 +4280,7 @@ class PONizer {
 
             //update cache if required
             if ($this->onuCacheTimeout and !$fromCache) {
-                $this->cache->set(self::KEY_ONULISTAJ . $OltId, $ajData, $this->onuCacheTimeout);
+                $this->cache->set($listKey, $ajData, $this->onuCacheTimeout);
             }
         }
 
@@ -4552,7 +4766,20 @@ class PONizer {
                 }
             }
 
+            // Maps must not count a past power failure as a current outage.
+            $offlineEvents = array();
             foreach ($allOnuRecs as $io => $each) {
+                $oltId = $each['oltid'];
+                if (!isset($offlineEvents[$oltId])) {
+                    $offlineEvents[$oltId] = $this->getOltDeregHistory($oltId, true);
+                }
+                if (is_array($offlineEvents[$oltId])) {
+                    $key = $this->getDeregKey($each);
+                    if (isset($offlineEvents[$oltId][$key])) {
+                        $result[$each['login']] = $this->formatOfflineDereg($offlineEvents[$oltId][$key]);
+                    }
+                    continue;
+                }
                 if (isset($deregsCache[$each['mac']])) {
                     $result[$each['login']]['raw'] = strip_tags($deregsCache[$each['mac']]);
                     $result[$each['login']]['styled'] = $deregsCache[$each['mac']];

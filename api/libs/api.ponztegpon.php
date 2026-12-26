@@ -3,15 +3,26 @@
 /**
  * OLT ZTE-GPON hardware abstraction layer
  */
-class PONZteGpon extends PonZte {
+class PONZteGpon extends PONZteHal {
 
-    public function __construct($oltParameters, $snmpTemplates) {
-        $oltParameters['TYPE'] = 'GPON';
-        parent::__construct($oltParameters, $snmpTemplates);
-    }
+    /**
+     * @var string
+     */
+    public $ponType = 'GPON';
 
+    /**
+     * @return void
+     */
     public function collect() {
         $this->pollGpon();
     }
 
+    /**
+     * Also supports templates with an explicit COLLECTORMETHOD.
+     *
+     * @return void
+     */
+    public function pollGpon() {
+        $this->collector->pollGpon();
+    }
 }
