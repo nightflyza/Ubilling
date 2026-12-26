@@ -196,9 +196,9 @@ class PixelCraft {
      * Creates or replaces RGB color in palette
      * 
      * @param string $colorName
-     * @param int $r
-     * @param int $g
-     * @param int $b
+     * @param int $r red component value from 0 to 255
+     * @param int $g green component value from 0 to 255
+     * @param int $b blue component value from 0 to 255
      * @param int $a GD alpha: 0 opaque, 127 fully transparent. Default 0 keeps old opaque colors.
      * 
      * @return void
@@ -220,8 +220,8 @@ class PixelCraft {
     /**
      * Checks is some image valid?
      * 
-     * @param string $filePath
-     * @param array $imageParams
+     * @param string $filePath readable image file path
+     * @param array $imageParams image parameters array
      * 
      * @return bool
      */
@@ -244,8 +244,8 @@ class PixelCraft {
     /**
      * Returns image type name
      * 
-     * @param string $filePath
-     * @param array $imageParams
+     * @param string $filePath readable image file path
+     * @param array $imageParams image parameters array
      * 
      * @return string
      */
