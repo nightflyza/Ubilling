@@ -199,11 +199,22 @@ class PixelCraft {
      * @param int $r
      * @param int $g
      * @param int $b
+     * @param int $a GD alpha: 0 opaque, 127 fully transparent. Default 0 keeps old opaque colors.
      * 
      * @return void
      */
-    public function addColor($colorName, $r, $g, $b) {
-        $this->colorPalette[$colorName] = array('r' => $r, 'g' => $g, 'b' => $b);
+    public function addColor($colorName, $r, $g, $b, $a = 0) {
+        $a = (int) $a;
+        if ($a < 0) {
+            $a = 0;
+        }
+        if ($a > 127) {
+            $a = 127;
+        }
+        $this->colorPalette[$colorName] = array('r' => $r, 'g' => $g, 'b' => $b, 'a' => $a);
+        if (isset($this->colorsAllocated[$colorName])) {
+            unset($this->colorsAllocated[$colorName]);
+        }
     }
 
     /**
@@ -257,8 +268,9 @@ class PixelCraft {
     /**
      * Loads some image into protected property from file 
      * 
-     * @param string $fileName readable image file path
-
+     * @param string $filePath readable image file path
+     * @param string $propertyName name of the property to store the image in
+     * 
      * @return bool
      */
     protected function loadImageFile($filePath, $propertyName = 'image') {
@@ -288,8 +300,8 @@ class PixelCraft {
     /**
      * Loads some image into protected property from file 
      * 
-     * @param string $fileName readable image file path
-
+     * @param string $filePath readable image file path
+     *
      * @return bool
      */
     public function loadImage($filePath) {
@@ -333,7 +345,7 @@ class PixelCraft {
     /**
      * Loads some watermark image into protected property from file 
      * 
-     * @param string $fileName readable image file path
+     * @param string $filePath readable image file path
 
      * @return bool
      */
@@ -395,7 +407,7 @@ class PixelCraft {
     /**
      * Returns current instance image as base64 encoded text
      *
-     * @param string $type image mime type
+     * @param string $type image mime type like image/jpeg, image/png, image/gif...
      * @param bool $htmlData data ready to embed as img src HTML base64 data (data URI scheme)
      * 
      * @return void
@@ -445,7 +457,7 @@ class PixelCraft {
     /**
      * Renders current instance image into browser
      * 
-     * @param string $type
+     * @param string $type image type to save, like jpeg, png, gif...
      * 
      * @return void
      */
@@ -455,6 +467,9 @@ class PixelCraft {
 
     /**
      * Creates new empty true-color image
+     * 
+     * @param int $width width of the image
+     * @param int $height height of the image
      * 
      * @return void
      */
@@ -490,8 +505,8 @@ class PixelCraft {
     /**
      * Resizes image to some new dimensions
      * 
-     * @param int $width
-     * @param int $height
+     * @param int $width width of the image in pixels
+     * @param int $height height of the image in pixels
      * 
      * @return void
      */
@@ -532,6 +547,9 @@ class PixelCraft {
     /**
      * Crops image to new dimensions starting from 0x0
      * 
+     * @param int $width width of the image in pixels
+     * @param int $height height of the image in pixels
+     * 
      * @return void
      */
     public function crop($width, $height) {
@@ -545,6 +563,11 @@ class PixelCraft {
 
     /**
      * Crops image to selected region by coords
+     * 
+     * @param int $x1 x coordinate of the top-left corner
+     * @param int $y1 y coordinate of the top-left corner
+     * @param int $x2 x coordinate of the bottom-right corner
+     * @param int $y2 y coordinate of the bottom-right corner
      * 
      * @return void
      */
@@ -571,7 +594,15 @@ class PixelCraft {
             if (isset($this->colorsAllocated[$colorName])) {
                 $result = $this->colorsAllocated[$colorName];
             } else {
-                $result = imagecolorallocate($this->image, (int) $colorData['r'], (int) $colorData['g'], (int) $colorData['b']);
+                $alpha = 0;
+                if (isset($colorData['a'])) {
+                    $alpha = (int) $colorData['a'];
+                }
+                if ($alpha > 0) {
+                    $result = imagecolorallocatealpha($this->image, (int) $colorData['r'], (int) $colorData['g'], (int) $colorData['b'], $alpha);
+                } else {
+                    $result = imagecolorallocate($this->image, (int) $colorData['r'], (int) $colorData['g'], (int) $colorData['b']);
+                }
                 $this->colorsAllocated[$colorName] = $result;
             }
         } else {
@@ -588,14 +619,27 @@ class PixelCraft {
      * @return void
      */
     public function fill($colorName) {
-        imagefill($this->image, 0, 0, $this->allocateColor($colorName));
+        $fillColor = $this->allocateColor($colorName);
+        $alpha = 0;
+        if (isset($this->colorPalette[$colorName]['a'])) {
+            $alpha = (int) $this->colorPalette[$colorName]['a'];
+        }
+        // Opaque fill keeps the old path. Alpha fill must replace pixels, not blend.
+        if ($alpha > 0) {
+            imagealphablending($this->image, false);
+            imagesavealpha($this->image, true);
+            imagefill($this->image, 0, 0, $fillColor);
+            imagealphablending($this->image, true);
+        } else {
+            imagefill($this->image, 0, 0, $fillColor);
+        }
     }
 
     /**
      * Draws pixel on X/Y coords with some color from palette
      * 
-     * @param int y
-     * @param int x
+     * @param int $y y coordinate of the pixel
+     * @param int $x x coordinate of the pixel
      * @param string $colorName
      * 
      * @return void
@@ -721,19 +765,26 @@ class PixelCraft {
      * @return void
      */
     public function drawRectangle($x1, $y1, $x2, $y2, $colorName) {
-        if (isset($this->colorPalette[$colorName])) {
-            $colorData = $this->colorPalette[$colorName];
-            if (isset($this->colorsAllocated[$colorName])) {
-                $drawingColor = $this->colorsAllocated[$colorName];
-            } else {
-                $drawingColor = imagecolorallocate($this->image, $colorData['r'], $colorData['g'], $colorData['b']);
-                $this->colorsAllocated[$colorName] = $drawingColor;
-            }
+        imagefilledrectangle($this->image, $x1, $y1, $x2, $y2, $this->allocateColor($colorName));
+    }
 
-            imagefilledrectangle($this->image, $x1, $y1, $x2, $y2, $drawingColor);
-        } else {
-            throw new Exception('EX_COLOR_NOT_EXISTS:' . $colorName);
-        }
+    /**
+     * Draws rectangle outline
+     *
+     * @param int $x1
+     * @param int $y1
+     * @param int $x2
+     * @param int $y2
+     * @param string $colorName
+     *
+     * @return void
+     */
+    public function drawRectangleOutline($x1, $y1, $x2, $y2, $colorName) {
+        $x1 = (int) $x1;
+        $y1 = (int) $y1;
+        $x2 = (int) $x2;
+        $y2 = (int) $y2;
+        imagerectangle($this->image, $x1, $y1, $x2, $y2, $this->allocateColor($colorName));
     }
 
     /**
@@ -832,7 +883,30 @@ class PixelCraft {
     }
 
     /**
+     * Applies a 3x3 convolution matrix to the current image
+     *
+     * @param array $matrix 3x3 convolution matrix
+     * @param float $divisor divisor of the convolution result
+     * @param float $offset color offset
+     *
+     * @return bool
+     */
+    public function imageConvolution($matrix, $divisor = 1, $offset = 0) {
+        $result = false;
+        if ($this->image and is_array($matrix)) {
+            if ($divisor == 0) {
+                $divisor = 1;
+            }
+            $result = imageconvolution($this->image, $matrix, $divisor, $offset);
+        }
+        return ($result);
+    }
+
+    /**
      * Returns RGB values for some specified image pixel as r/g/b/a(lpha)
+     * 
+     * @param int $x x coordinate of the pixel
+     * @param int $y y coordinate of the pixel
      * 
      * @return array
      */
