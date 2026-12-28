@@ -61,6 +61,7 @@ if (cfr('PERMISSIONS')) {
      * @return string
      */
     function web_list_admins() {
+        global $system;
         $myLogin = whoami();
         $allEmployeeLogins = em_EmployeeGetAllLoginsAssocCached();
 
@@ -91,6 +92,14 @@ if (cfr('PERMISSIONS')) {
                 $employeeName = '';
                 if (isset($allEmployeeLogins[$eachadmin])) {
                     $employeeName .= $allEmployeeLogins[$eachadmin];
+                }
+                $adminRights = array();
+                $adminRoot = false;
+                $adminLevel = 0;
+                if ($system->getRightsForUser($eachadmin, $adminRights, $adminRoot, $adminLevel)) {
+                    if ($adminRoot) {
+                        $employeeName .= ' ' . wf_img('skins/icon_root16.png', __('Root administrator'));
+                    }
                 }
                 $cells .= wf_TableCell($employeeName);
                 $cells .= wf_TableCell($actions);
