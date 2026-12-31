@@ -196,50 +196,44 @@ function js_CashCheck($suspect) {
  */
 function web_EditorStringDataFormPassword($fieldnames, $fieldkey, $useraddress, $olddata = '') {
     global $ubillingConfig;
+    $result = '';
     $field1 = $fieldnames['fieldname1'];
     $field2 = $fieldnames['fieldname2'];
     $alterconf = $ubillingConfig->getAlter();
-    $passwordsType = (isset($alterconf['PASSWORD_TYPE'])) ? $alterconf['PASSWORD_TYPE'] : 1;
-    $passwordsLenght = (isset($alterconf['PASSWORD_GENERATION_LENGHT'])) ? $alterconf['PASSWORD_GENERATION_LENGHT'] : 8;
 
-    $password_proposal = '';
-    switch ($passwordsType) {
-        case 0:
-            $password_proposal = zb_rand_digits($passwordsLenght);
-            break;
-        case 1:
-            $password_proposal = zb_rand_string($passwordsLenght);
-            break;
-        case 2:
-            $password_proposal = zb_PasswordGenerate($passwordsLenght);
-            break;
-        case 3:
-            $password_proposal = zb_PasswordGenerateTH($passwordsLenght);
-            break;
-        default:
-            $password_proposal = zb_rand_string(8);
-            break;
+    if ((isset($alterconf['PASSWORD_GENERATION_LENGHT'])) and (isset($alterconf['PASSWORD_TYPE']))) {
+        $password_proposal = zb_RegPasswordProposal();
+
+        $cells = wf_TableCell(__('User'), '', 'row2');
+        $cells .= wf_TableCell($useraddress, '', 'row3');
+        $rows = wf_TableRow($cells);
+
+        $cells = wf_TableCell($field1, '', 'row2');
+        $cells .= wf_TableCell($olddata, '', 'row3');
+        $rows .= wf_TableRow($cells);
+
+        $cells = wf_TableCell($field2, '', 'row2');
+        $cells .= wf_TableCell(wf_TextInput($fieldkey, '', $password_proposal, false, ''), '', 'row3');
+        $rows .= wf_TableRow($cells);
+        $result = wf_TableBody($rows, '100%', 0);
+        $result .= wf_Submit(__('Change'));
+        $result = wf_Form("", 'POST', $result, '');
+        $result .= wf_delimiter();
+    } else {
+        $missedOptions = '';
+        if (!isset($alterconf['PASSWORD_TYPE'])) {
+            $missedOptions .= 'PASSWORD_TYPE';
+        }
+        if (!isset($alterconf['PASSWORD_GENERATION_LENGHT'])) {
+            if (!empty($missedOptions)) {
+                $missedOptions .= ', ';
+            }
+            $missedOptions .= 'PASSWORD_GENERATION_LENGHT';
+        }
+        show_error(__('You missed an important option') . ': ' . $missedOptions);
     }
 
-
-
-    $cells = wf_TableCell(__('User'), '', 'row2');
-    $cells .= wf_TableCell($useraddress, '', 'row3');
-    $rows = wf_TableRow($cells);
-
-    $cells = wf_TableCell($field1, '', 'row2');
-    $cells .= wf_TableCell($olddata, '', 'row3');
-    $rows .= wf_TableRow($cells);
-
-    $cells = wf_TableCell($field2, '', 'row2');
-    $cells .= wf_TableCell(wf_TextInput($fieldkey, '', $password_proposal, false, ''), '', 'row3');
-    $rows .= wf_TableRow($cells);
-    $form = wf_TableBody($rows, '100%', 0);
-    $form .= wf_Submit(__('Change'));
-    $form = wf_Form("", 'POST', $form, '');
-    $form .= wf_delimiter();
-
-    return ($form);
+    return ($result);
 }
 
 /**

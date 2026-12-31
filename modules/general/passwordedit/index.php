@@ -33,7 +33,9 @@ if (cfr('PASSWORD')) {
         $fieldkey = 'newpassword';
         $form = web_EditorStringDataFormPassword($fieldnames, $fieldkey, $useraddress, $current_password);
         // show form
-        show_window(__('Edit password'), $form);
+        if (!empty($form)) {
+            show_window(__('Edit password'), $form);
+        }
 
         //check non unique passwords
         if (!$altCfg['IGNORE_PASSWORD_UNIQUE']) {

@@ -33,6 +33,29 @@ function zb_rand_digits($size = 4) {
 }
 
 /**
+ * Returns random integer in given inclusive range
+ *
+ * Uses random_int() when available, with fallback to rand() for PHP < 7.0
+ *
+ * @param int $min
+ * @param int $max
+ * @return int
+ */
+function zb_RandomInt($min, $max) {
+    $result = 0;
+    $min = (int) $min;
+    $max = (int) $max;
+
+    if (function_exists('random_int')) {
+        $result = random_int($min, $max);
+    } else {
+        $result = rand($min, $max);
+    }
+
+    return ($result);
+}
+
+/**
  * Returns some easy-to-remember password proposal
  * 
  * @param int $len
@@ -47,13 +70,13 @@ function zb_PasswordGenerate($len = 8) {
     $length = $len - 2; // Makes room for a two-digit number on the end
     $conso = array('b', 'c', 'd', 'f', 'g', 'h', 'j', 'k', 'm', 'n', 'p', 'r', 's', 't', 'v', 'w', 'x', 'y', 'z');
     $vocal = array('a', 'e', 'i', 'u');
-    srand((float) microtime() * 1000000);
+
     $max = $length / 2;
     for ($i = 1; $i <= $max; $i++) {
-        $result .= $conso[rand(0, sizeof($conso) - 1)];
-        $result .= $vocal[rand(0, sizeof($vocal) - 1)];
+        $result .= $conso[zb_RandomInt(0, sizeof($conso) - 1)];
+        $result .= $vocal[zb_RandomInt(0, sizeof($vocal) - 1)];
     }
-    $result .= rand(10, 99);
+    $result .= zb_RandomInt(10, 99);
 
     return ($result);
 }
